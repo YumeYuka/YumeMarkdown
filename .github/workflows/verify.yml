@@ -99,6 +99,9 @@ jobs:
         uses: actions/deploy-pages@v5
   apple:
     runs-on: macos-latest
+    concurrency:
+      group: apple-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
