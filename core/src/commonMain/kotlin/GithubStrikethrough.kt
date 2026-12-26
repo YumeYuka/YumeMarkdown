@@ -7,11 +7,38 @@
 
 package moe.yumeyuka.markdown.core
 
+import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.parser.sequentialparsers.DelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParser
 import org.intellij.markdown.parser.sequentialparsers.TokensCache
+import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
+
+/** An escaped star or underscore is punctuation, not part of the following delimiter run. */
+internal object GithubEmphasis : DelimiterParser() {
+    private val stock = EmphStrongDelimiterParser()
+
+    override fun scan(tokens: TokensCache, iterator: TokensCache.Iterator, delimiters: MutableList<Info>): Int {
+        val count = stock.scan(tokens, iterator, delimiters)
+        if (count == 0 || iterator.rawLookup(-1) != MarkdownTokenTypes.TEXT ||
+            iterator.charLookup(-1) != delimiters.last().marker || tokens.getRawCharAt(iterator.start - 2) != '\\'
+        ) return count
+        var end = iterator
+        repeat(count - 1) { end = end.advance() }
+        if (isWhitespace(end, 1) || isPunctuation(end, 1)) {
+            for (i in delimiters.size - count until delimiters.size) delimiters[i].canClose = true
+        }
+        return count
+    }
+
+    override fun process(
+        tokens: TokensCache,
+        iterator: TokensCache.Iterator,
+        delimiters: MutableList<Info>,
+        result: SequentialParser.ParsingResultBuilder,
+    ) = stock.process(tokens, iterator, delimiters, result)
+}
 
 /** One or two tildes must close with a run of exactly the same length. */
 internal object GithubStrikethrough : DelimiterParser() {

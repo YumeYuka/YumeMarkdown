@@ -17,6 +17,142 @@ import kotlin.test.assertTrue
 
 class MarkdownParserTest {
     @Test
+    fun linkTargetsAndImageTitlesPreserveUnicodeAndAngleDestinations() {
+        val markdown = """
+            [page](<https://example.org/page 2> "&#128512;") ![pin](<https://example.org/icon.svg>)
+            [ß] ![alt][SS]
+
+            [ss]: https://example.org/&#x1f600; "a &amp; b &#128512;"
+        """.trimIndent()
+        for (suffix in listOf("", "\n\n<!-- html -->")) {
+            val nodes = MarkdownParser.parse(markdown + suffix).elements()
+            val links = nodes.filter { it.tag == "a" }
+            val images = nodes.filter { it.tag == "img" }
+            assertEquals("https://example.org/page%202", links.first().attr("href"))
+            assertEquals("😀", links.first().attr("title"))
+            assertEquals("https://example.org/icon.svg", images.first().attr("src"))
+            assertEquals("https://example.org/%F0%9F%98%80", links.last().attr("href"))
+            assertEquals("a & b 😀", images.last().attr("title"))
+        }
+    }
+
+    @Test
+    fun autolinksRemainIndependentInsideBracketsButBareUrlsCanLabelLinks() {
+        val doc = MarkdownParser.parse(
+            "[<https://inner.example>](outer.md) [<name@example.org>](outer.md) " +
+                "[https://label.example](https://destination.example) ![<https://label.example>](pic.svg)",
+        )
+        assertEquals(
+            listOf("https://inner.example", "mailto:name@example.org", "https://destination.example"),
+            doc.elements().filter { it.tag == "a" }.map { it.attr("href") },
+        )
+        assertEquals("https://label.example", doc.elements().single { it.tag == "img" }.attr("alt"))
+    }
+
+    @Test
+    fun angleReferenceDefinitionsAllowSpacesAndRequireTitleSeparation() {
+        val doc = MarkdownParser.parse(
+            "[article]:\n<https://example.org/two words>\n'page title'\n\n" +
+                "[bad]: <https://example.org>(title)\n\n[article] [bad]",
+        )
+        val link = doc.elements().single { it.tag == "a" && it.textContent() == "article" }
+        assertEquals("https://example.org/two%20words", link.attr("href"))
+        assertEquals("page title", link.attr("title"))
+        assertTrue("[bad]" in doc.plainText)
+    }
+
+    @Test
+    fun referenceLinksOnlyClaimDefinedLabelsAndNeverNestAnchors() {
+        val doc = MarkdownParser.parse(
+            "[outer [docs](https://example.org/docs)][r] [x][y][r] *open [bracket* close]\n\n" +
+                "[r]: https://example.org/ref",
+        )
+        val links = doc.elements().filter { it.tag == "a" }
+        assertEquals(listOf("docs", "r", "y"), links.map { it.textContent() })
+        assertEquals("https://example.org/ref", links.last().attr("href"))
+        assertEquals("open [bracket", doc.elements().single { it.tag == "em" }.textContent())
+    }
+
+    @Test
+    fun escapedDelimitersInsideEmphasisAreLiteral() {
+        val doc = MarkdownParser.parse("Examples *\\** and __\\___ and **\\*** and _\\__")
+        val formatted = doc.elements().filter { it.tag == "em" || it.tag == "strong" }
+        assertEquals(listOf("em", "strong", "strong", "em"), formatted.map { it.tag })
+        assertEquals(listOf("*", "_", "*", "_"), formatted.map { it.textContent() })
+    }
+
+    @Test
+    fun tabsKeepColumnsAcrossListAndQuotePrefixes() {
+        for (prefix in listOf(">\t", "-\t", "- item\n\n\t")) {
+            val doc = MarkdownParser.parse("$prefix\talpha\tbeta")
+            assertEquals("  alpha\tbeta\n", doc.elements().single { it.tag == "code" }.textContent())
+        }
+        val list = MarkdownParser.parse("- One\n- * * *\n- # Two\n  Three")
+        assertEquals(1, list.elements().count { it.tag == "hr" })
+        assertTrue(list.elements().none { it.tag == "p" })
+    }
+
+    @Test
+    fun inlineLinksPreferNestedDestinationsWithoutConsumingMalformedProse() {
+        val doc = MarkdownParser.parse(
+            "[outer [inner](https://inner.example)](relative.md) " +
+                "[two words](a b) <x:abc> <https://example.org/a b> [last](https://last.example)",
+        )
+        assertEquals(
+            listOf("https://inner.example", "https://last.example"),
+            doc.elements().filter { it.tag == "a" }.map { it.attr("href") },
+        )
+        assertTrue("[outer inner](relative.md)" in doc.plainText)
+        assertTrue("[two words](a b)" in doc.plainText)
+        assertTrue("<https://example.org/a b>" in doc.plainText)
+    }
+
+    @Test
+    fun multilineSetextKeepsInlineFormattingAndStopsAtOtherBlocks() {
+        val doc = MarkdownParser.parse("First *two\nlines*\n===\n\nSecond\nline\n---\n\nText\n# ATX\n---")
+        val blocks = doc.children.filterIsInstance<HtmlElement>()
+        assertEquals(listOf("h1", "h2", "p", "h1", "hr"), blocks.map { it.tag })
+        assertEquals("first-two-lines", blocks[0].attr("id"))
+        assertEquals("second-line", blocks[1].attr("id"))
+        assertEquals("em", blocks[0].children.filterIsInstance<HtmlElement>().single().tag)
+        assertEquals("p", MarkdownParser.parse("a\nb\n\n---").elements().first().tag)
+    }
+
+    @Test
+    fun tildeFenceAcceptsBackticksInInfo() {
+        val doc = MarkdownParser.parse("~~~ kotlin ``` extra\n**literal**\n~~~")
+        assertEquals("**literal**", doc.elements().single { it.tag == "code" }.textContent().trim())
+    }
+
+    @Test
+    fun fullUnicodeEntitiesSurviveBothMarkdownRenderingPaths() {
+        val line = "&#128512; &#x1F600; &NotEqualTilde; &#0; &#87654321; &amp;lt; \\&copy;"
+        for (suffix in listOf("", "\n\n<!-- html -->")) {
+            val doc = MarkdownParser.parse("$line$suffix")
+            assertEquals("😀 😀 ≂̸ � &#87654321; &lt; &copy;", doc.plainText.trim())
+        }
+        assertEquals("café", MarkdownParser.parse("# Caf&eacute;").elements().first().attr("id"))
+        assertEquals("&#128512;", MarkdownParser.parse("`&#128512;`").plainText.trim())
+    }
+
+    @Test
+    fun imageDescriptionsOnlyUseVisibleLabels() {
+        val md = "![A **bold** [link](https://example.org) ![icon](b.png) &amp; x](a.png)"
+        for (suffix in listOf("", "\n\n<!-- html -->")) {
+            val doc = MarkdownParser.parse(md + suffix)
+            assertEquals("A bold link icon & x", doc.elements().single { it.tag == "img" }.attr("alt"))
+        }
+    }
+
+    @Test
+    fun explicitMailtoAutolinksKeepTheirSchemeAndTrailingPunctuation() {
+        val doc = MarkdownParser.parse("mailto:me@example.org. `mailto:other@example.org`")
+        val link = doc.elements().single { it.tag == "a" }
+        assertEquals("mailto:me@example.org", link.attr("href"))
+        assertEquals("mailto:me@example.org", link.textContent())
+    }
+
+    @Test
     fun markdownAndMixedHtmlAgreeOnEntitiesCodeAndStructuralTokens() {
         val source = """
             # Rock &amp; Roll

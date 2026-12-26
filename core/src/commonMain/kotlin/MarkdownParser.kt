@@ -22,7 +22,7 @@ import org.intellij.markdown.parser.ProductionHolder
 import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
 import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
-import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
+import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 import org.intellij.markdown.parser.MarkdownParser as IntelliJMarkdownParser
 
@@ -61,18 +61,25 @@ object MarkdownParser {
             override val sequentialParserManager = object : SequentialParserManager() {
                 private val parsers = buildList {
                     for (parser in descriptor.sequentialParserManager.getParserSequence()) {
-                        if (mayHaveFootnotes && parser is ReferenceLinkParser) add(FootnoteReferenceParser)
-                        if (github && parser is EmphasisLikeParser) {
-                            // GitHub accepts ~text~ and ~~text~~, but not the IDE's ==mark== extension.
-                            add(EmphasisLikeParser(EmphStrongDelimiterParser(), GithubStrikethrough))
+                        if (parser is AutolinkParser) continue
+                        if (parser is InlineLinkParser) {
+                            add(if (github) GithubInlineLinks(source) { budget.production } else parser)
+                            // A destination in angle brackets belongs to its link or image, including its title.
+                            add(AutolinkParser(buildList {
+                                add(MarkdownTokenTypes.AUTOLINK)
+                                add(MarkdownTokenTypes.EMAIL_AUTOLINK)
+                                if (github) add(GFMTokenTypes.GFM_AUTOLINK)
+                            }))
                             continue
                         }
-                        // Both stock lexers recognize angle-bracket addresses; include their token in the autolink pass.
-                        add(if (parser !is AutolinkParser) parser else AutolinkParser(buildList {
-                            add(MarkdownTokenTypes.AUTOLINK)
-                            add(MarkdownTokenTypes.EMAIL_AUTOLINK)
-                            if (github) add(GFMTokenTypes.GFM_AUTOLINK)
-                        }))
+                        if (mayHaveFootnotes && parser is ReferenceLinkParser) add(FootnoteReferenceParser)
+                        if (github && parser is ReferenceLinkParser) continue
+                        if (github && parser is EmphasisLikeParser) {
+                            // GitHub accepts ~text~ and ~~text~~, but not the IDE's ==mark== extension.
+                            add(EmphasisLikeParser(GithubEmphasis, GithubStrikethrough))
+                            continue
+                        }
+                        add(parser)
                     }
                 }
 

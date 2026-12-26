@@ -24,6 +24,10 @@ import org.intellij.markdown.parser.constraints.getCharsEaten
 import org.intellij.markdown.parser.markerblocks.MarkerBlock
 import org.intellij.markdown.parser.markerblocks.MarkerBlockImpl
 import org.intellij.markdown.parser.markerblocks.MarkerBlockProvider
+import org.intellij.markdown.parser.markerblocks.impl.SetextHeaderMarkerBlock
+import org.intellij.markdown.parser.markerblocks.providers.CodeFenceProvider
+import org.intellij.markdown.parser.markerblocks.providers.LinkReferenceDefinitionProvider
+import org.intellij.markdown.parser.markerblocks.providers.SetextHeaderProvider
 import org.intellij.markdown.parser.sequentialparsers.RangesListBuilder
 import org.intellij.markdown.parser.sequentialparsers.SequentialParser
 import org.intellij.markdown.parser.sequentialparsers.TokensCache
@@ -95,7 +99,17 @@ internal class GithubMarkerProcessor(production: ProductionHolder, maxDepth: Int
             alert.createMarkerBlocks(pos, productionHolder, stateInfo)
         } else emptyList()
     }) + super.getMarkerBlockProviders()
-    private val providers = blockStarters + GithubTableProvider(blockStarters)
+        .filterNot { it is SetextHeaderProvider }
+        .map {
+            when (it) {
+                is CodeFenceProvider -> GithubFenceProvider
+                is LinkReferenceDefinitionProvider -> GithubReferenceDefinitions(it)
+                else -> it
+            }
+        }
+    // A setext underline can only promote a paragraph, not an ATX heading or a link definition.
+    private val providers = blockStarters + GithubTableProvider(blockStarters) +
+        SetextHeaderProvider() + GithubSetextProvider(blockStarters)
 
     override fun getMarkerBlockProviders(): List<MarkerBlockProvider<StateInfo>> = providers
 
@@ -134,6 +148,57 @@ internal class GithubMarkerProcessor(production: ProductionHolder, maxDepth: Int
                 GFMTokenTypes.CHECK_BOX,
             ),
         ))
+    }
+}
+
+/** Only backtick fences prohibit backticks in their info string. */
+private object GithubFenceProvider : CodeFenceProvider() {
+    private val tilde = Regex("^ {0,3}(~{3,})(.*)$")
+
+    override fun obtainFenceOpeningInfo(pos: LookaheadText.Position, constraints: MarkdownConstraints): OpeningInfo? {
+        if (!MarkerBlockProvider.isStartOfLineWithConstraints(pos, constraints)) return null
+        val match = tilde.matchEntire(pos.currentLineFromPosition) ?: return super.obtainFenceOpeningInfo(pos, constraints)
+        return OpeningInfo(match.groupValues[1], match.groupValues[2])
+    }
+}
+
+/** The stock setext provider only examines the immediately following line. */
+private class GithubSetextProvider(
+    private val starters: List<MarkerBlockProvider<MarkerProcessor.StateInfo>>,
+) : MarkerBlockProvider<MarkerProcessor.StateInfo> {
+    override fun interruptsParagraph(pos: LookaheadText.Position, constraints: MarkdownConstraints) = false
+
+    override fun createMarkerBlocks(
+        pos: LookaheadText.Position,
+        productionHolder: ProductionHolder,
+        stateInfo: MarkerProcessor.StateInfo,
+    ): List<MarkerBlock> {
+        val constraints = stateInfo.currentConstraints
+        if (stateInfo.paragraphBlock != null || constraints != stateInfo.nextConstraints ||
+            pos.currentLineFromPosition.isBlank()
+        ) return emptyList()
+        var line = pos.nextLinePosition()
+        while (line != null) {
+            val next = constraints.applyToNextLine(line)
+            if (!next.extendsPrev(constraints)) break
+            val content = line.nextPosition(1 + next.getCharsEaten(line.currentLine)) ?: break
+            if (content.offsetInCurrentLine < 0 || content.currentLineFromPosition.isBlank()) break
+            if (SetextHeaderProvider.REGEX.matches(content.currentLineFromPosition)) {
+                if (content.currentLineFromPosition.trim().contentEquals("-") && constraints.types.isNotEmpty()) break
+                val underline = line.offset
+                val heading = SetextHeaderMarkerBlock(constraints, productionHolder)
+                return listOf(object : MarkerBlock by heading {
+                    override fun processToken(pos: LookaheadText.Position, currentConstraints: MarkdownConstraints) =
+                        if (pos.offset < underline) MarkerBlock.ProcessingResult.CANCEL
+                        else heading.processToken(pos, currentConstraints)
+                })
+            }
+            if (next.addModifierIfNeeded(content, interruptsParagraph = true) != null ||
+                starters.any { it.interruptsParagraph(content, next) }
+            ) break
+            line = line.nextLinePosition()
+        }
+        return emptyList()
     }
 }
 

@@ -9,6 +9,7 @@ package moe.yumeyuka.markdown.core
 
 import com.fleeksoft.ksoup.nodes.Document as DomDocument
 import com.fleeksoft.ksoup.nodes.Element
+import com.fleeksoft.ksoup.parser.Parser
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -17,6 +18,7 @@ import org.intellij.markdown.ast.LeafASTNode
 import org.intellij.markdown.ast.findChildOfType
 import org.intellij.markdown.ast.getParentOfType
 import org.intellij.markdown.ast.getTextInNode
+import org.intellij.markdown.ast.impl.ListCompositeNode
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
@@ -24,6 +26,7 @@ import org.intellij.markdown.html.DUMMY_ATTRIBUTES_CUSTOMIZER
 import org.intellij.markdown.html.EqualDelimiterTrimmingInlineTagProvider
 import org.intellij.markdown.html.GeneratingProvider
 import org.intellij.markdown.html.HtmlGenerator
+import org.intellij.markdown.html.LinkGeneratingProvider
 import org.intellij.markdown.html.entities.EntityConverter
 import org.intellij.markdown.parser.LinkMap
 
@@ -37,12 +40,17 @@ internal fun generateMarkdownDocument(
     taskMarkerOffsets: MutableList<Int>,
     hasRawHtml: Boolean,
 ): Document {
-    val links = LinkMap.buildLinkMap(root, source)
-    val providers = descriptor.createHtmlGeneratingProviders(links, null).toMutableMap()
+    // MarkdownLinks resolves definitions itself, avoiding the upstream UTF-16 entity conversion.
+    val providers = descriptor.createHtmlGeneratingProviders(LinkMap(emptyMap()), null).toMutableMap()
     providers.remove(MarkdownElementTypes.MARKDOWN_FILE) // Generate a fragment, not a body tag.
     val escapes = if (github) MarkdownEscapedWords(source) else null
     val literalText = LiteralMarkdownText(escapes)
     providers[MarkdownTokenTypes.TEXT] = literalText
+    val links = MarkdownLinks(root, source)
+    providers[MarkdownElementTypes.INLINE_LINK] = links
+    providers[MarkdownElementTypes.FULL_REFERENCE_LINK] = links
+    providers[MarkdownElementTypes.SHORT_REFERENCE_LINK] = links
+    providers[MarkdownElementTypes.IMAGE] = links
     if (github && isGithubConversation(options)) {
         providers[MarkdownTokenTypes.EOL] = object : GeneratingProvider {
             override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
@@ -61,6 +69,11 @@ internal fun generateMarkdownDocument(
         override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
             val email = node.findChildOfType(MarkdownTokenTypes.EMAIL_AUTOLINK)
             if (email == null) {
+                val literal = node.getTextInNode(text)
+                if (literal.indexOf(':') == 2 || literal.any { it <= ' ' }) {
+                    visitor.consumeHtml(EntityConverter.replaceEntities(literal, processEntities = false, processEscapes = false))
+                    return
+                }
                 autolink.processNode(visitor, text, node)
                 return
             }
@@ -103,23 +116,45 @@ internal fun generateMarkdownDocument(
         providers[GFMElementTypes.BLOCK_MATH] =
             if (options.features.math) MathProvider(display = true) else literalText
         providers[GFMElementTypes.STRIKETHROUGH] = EqualDelimiterTrimmingInlineTagProvider("del", GFMTokenTypes.TILDE)
-        val listItem = providers.getValue(MarkdownElementTypes.LIST_ITEM)
+        if ('\t' in source) providers[MarkdownElementTypes.CODE_BLOCK] = TabbedCodeBlock
         providers[MarkdownElementTypes.LIST_ITEM] = object : GeneratingProvider {
             override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
                 val checkbox = node.findChildOfType(GFMTokenTypes.CHECK_BOX)
                 // Follow rendering order: unused footnotes are skipped and referenced ones move to the end.
                 if (checkbox != null) taskMarkerOffsets.add(checkbox.startOffset + 1)
-                if (checkbox == null || node.children.any { it !is LeafASTNode }) {
-                    listItem.processNode(visitor, text, node)
-                    return
+                visitor.consumeTagOpen(node, "li", "class=\"task-list-item\"".takeIf { checkbox != null })
+                val loose = (node.parent as? ListCompositeNode)?.loose == true
+                var pending = checkbox
+                fun emitCheckbox() {
+                    val box = pending ?: return
+                    visitor.consumeTagOpen(
+                        box, "input", "type=\"checkbox\"", "class=\"task-list-item-checkbox\"",
+                        "checked".takeIf { box.getTextInNode(text).getOrNull(1)?.equals('x', ignoreCase = true) == true },
+                        "disabled", autoClose = true,
+                    )
+                    pending = null
                 }
-                // The upstream provider inserts the checkbox when visiting the item's first block.
-                visitor.consumeTagOpen(node, "li", "class=\"task-list-item\"")
-                visitor.consumeTagOpen(
-                    checkbox, "input", "type=\"checkbox\"", "class=\"task-list-item-checkbox\"",
-                    "checked".takeIf { checkbox.getTextInNode(text).getOrNull(1)?.equals('x', ignoreCase = true) == true },
-                    "disabled", autoClose = true,
-                )
+                // Thematic breaks are leaves too. Tight lists unwrap every direct paragraph.
+                var first = true
+                for (block in node.children) {
+                    if (block is LeafASTNode && block.type != MarkdownTokenTypes.HORIZONTAL_RULE) continue
+                    if (block.type == MarkdownElementTypes.PARAGRAPH) {
+                        if (loose) visitor.consumeTagOpen(block, "p")
+                        else if (!first) visitor.consumeHtml("\n")
+                        val checked = pending != null
+                        emitCheckbox()
+                        if (checked) visitor.consumeHtml(" ")
+                        for (child in block.children) {
+                            if (child is LeafASTNode) visitor.visitLeaf(child) else visitor.visitNode(child)
+                        }
+                        if (loose) visitor.consumeTagClose("p")
+                    } else {
+                        emitCheckbox()
+                        visitor.visitNode(block)
+                    }
+                    first = false
+                }
+                emitCheckbox()
                 visitor.consumeTagClose("li")
             }
         }
@@ -140,15 +175,132 @@ internal fun generateMarkdownDocument(
     return session.convert(document, expandEmoji = ':' in source)
 }
 
+private class MarkdownLinks(root: ASTNode, source: String) : LinkGeneratingProvider(null) {
+    private val definitions by lazy {
+        val result = mutableMapOf<String, ASTNode>()
+        fun collect(node: ASTNode) {
+            if (node.type == MarkdownElementTypes.LINK_DEFINITION) {
+                val label = node.findChildOfType(MarkdownElementTypes.LINK_LABEL) ?: return
+                result.getOrPut(referenceKey(label.getTextInNode(source))) { node }
+            } else for (child in node.children) if (child !is LeafASTNode) collect(child)
+        }
+        collect(root)
+        result
+    }
+
+    override fun getRenderInfo(text: String, node: ASTNode): RenderInfo? {
+        val link = if (node.type == MarkdownElementTypes.IMAGE)
+            node.children.firstOrNull { it !is LeafASTNode } ?: return null
+        else node
+        val reference = link.findChildOfType(MarkdownElementTypes.LINK_LABEL)
+        val label = link.findChildOfType(MarkdownElementTypes.LINK_TEXT) ?: reference ?: return null
+        val target = if (reference == null) link
+        else definitions[referenceKey(reference.getTextInNode(text))] ?: return null
+        val raw = target.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)?.getTextInNode(text)?.toString().orEmpty()
+        val destination = if ('&' !in raw) LinkMap.normalizeDestination(raw, true) else {
+            val unescaped = Parser.unescapeEntities(markdownTextHtml(raw.removeSurrounding("<", ">")), false)
+            // LinkMap also decodes entities. Protect literal ampersands from a second pass.
+            LinkMap.normalizeDestination(unescaped.replace("&", "&amp;"), processEscapes = false)
+        }
+        val title = target.findChildOfType(MarkdownElementTypes.LINK_TITLE)?.getTextInNode(text)?.let {
+            markdownTextHtml(it.subSequence(1, it.lastIndex))
+        }
+        return RenderInfo(label, destination, title)
+    }
+
+    override fun renderLink(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode, info: RenderInfo) {
+        if (node.type != MarkdownElementTypes.IMAGE) return super.renderLink(visitor, text, node, info)
+        val alt = buildString { appendHeadingText(info.label, text) }
+        visitor.consumeTagOpen(
+            node, "img", "src=\"${info.destination}\"", "alt=\"$alt\"",
+            info.title?.let { "title=\"$it\"" }, autoClose = true,
+        )
+    }
+}
+
+/** Tabs advance to a four-column stop in the source line, even across a list or quote marker. */
+private object TabbedCodeBlock : GeneratingProvider {
+    override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+        visitor.consumeTagOpen(node, "pre")
+        visitor.consumeTagOpen(node, "code")
+        val listMarker = node.getParentOfType(MarkdownElementTypes.LIST_ITEM)?.children?.firstOrNull {
+            it.type == MarkdownTokenTypes.LIST_BULLET || it.type == MarkdownTokenTypes.LIST_NUMBER
+        }
+        for (line in node.children) {
+            if (line.type == MarkdownTokenTypes.EOL) visitor.consumeHtml("\n")
+            if (line.type != MarkdownTokenTypes.CODE_LINE) continue
+            val raw = HtmlGenerator.leafText(text, line, false)
+            val start = line.startOffset
+            val lineStart = text.lastIndexOf('\n', start - 1) + 1
+            var column = 0
+            for (i in lineStart until start) column += if (text[i] == '\t') 4 - column % 4 else 1
+            val base = when {
+                start == lineStart || text[start - 1] != '\t' -> column
+                listMarker != null && listMarker.endOffset <= lineStart ->
+                    listMarker.endOffset - (text.lastIndexOf('\n', listMarker.startOffset - 1) + 1)
+                else -> start - lineStart
+            }
+            val stop = base + 4
+            var i = 0
+            while (column < stop && i < raw.length) {
+                column += when (raw[i]) {
+                    ' ' -> 1
+                    '\t' -> 4 - column % 4
+                    else -> break
+                }
+                i++
+            }
+            if (column > stop) visitor.consumeHtml(" ".repeat(column - stop))
+            visitor.consumeHtml(raw.subSequence(i, raw.length))
+        }
+        visitor.consumeHtml("\n")
+        visitor.consumeTagClose("code")
+        visitor.consumeTagClose("pre")
+    }
+}
+
 private class LiteralMarkdownText(private val escapes: MarkdownEscapedWords?) : GeneratingProvider {
     override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
-        val literal = HtmlGenerator.leafText(text, node)
+        val literal = markdownLeafHtml(text, node)
         // Don't let the server-HTML prose fallback reinterpret a Markdown escape or literal dollar.
         val delimiters = '$' in literal || '\\' in literal
         val escaped = escapes?.intersects(node.startOffset, node.endOffset) == true
         if (delimiters || escaped) visitor.consumeTagOpen(node, "span", "data-yume-no-autolink".takeIf { escaped })
         visitor.consumeHtml(literal)
         if (delimiters || escaped) visitor.consumeTagClose("span")
+    }
+}
+
+// Preserve complete character references for the shared HTML decoder. The upstream converter
+// truncates supplementary and multi-codepoint entities to a single UTF-16 code unit.
+private val markdownEntities = Regex("""\\[!-\/:-@\[-\x60{-~]|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});|[&"<>]""")
+
+private fun markdownLeafHtml(source: String, node: ASTNode): CharSequence {
+    val raw = node.getTextInNode(source)
+    if ('&' !in raw || node.type == MarkdownTokenTypes.BLOCK_QUOTE) return HtmlGenerator.leafText(source, node)
+    return markdownTextHtml(raw)
+}
+
+private fun markdownTextHtml(raw: CharSequence): String {
+    return markdownEntities.replace(raw) { match ->
+        val value = match.value
+        if (value.length > 2) {
+            if (value.startsWith("&#")) {
+                val hex = value[2] == 'x' || value[2] == 'X'
+                val code = value.substring(if (hex) 3 else 2, value.lastIndex).toInt(if (hex) 16 else 10)
+                if (code == 0 || code in 0xd800..0xdfff || code > 0x10ffff) return@replace "\uFFFD"
+            } else if (Parser.unescapeEntities(value, true) == value) {
+                return@replace "&amp;" + value.drop(1)
+            }
+            return@replace value
+        }
+        when (val char = value.last()) {
+            '&' -> "&amp;"
+            '<' -> "&lt;"
+            '>' -> "&gt;"
+            '"' -> "&quot;"
+            else -> char.toString()
+        }
     }
 }
 
@@ -288,9 +440,11 @@ private class MarkdownTagRenderer(
         val content = node.findChildOfType(MarkdownTokenTypes.ATX_CONTENT)
             ?: node.findChildOfType(MarkdownTokenTypes.SETEXT_CONTENT)
             ?: return null
-        val visible = buildString { appendHeadingText(content, source) }
+        val visible = Parser.unescapeEntities(
+            buildString { appendHeadingText(content, source) }, false,
+        )
         val slug = buildString {
-            for (char in visible.trim().lowercase().replace(SlugHtmlEscapes, "")) {
+            for (char in visible.trim().lowercase()) {
                 when {
                     char == ' ' -> append('-')
                     char == '_' || char == '-' || char.isLetterOrDigit() -> append(char)
@@ -322,8 +476,6 @@ private class MarkdownTagRenderer(
 private fun isTaskItem(node: ASTNode): Boolean =
     node.type == MarkdownElementTypes.LIST_ITEM && node.findChildOfType(GFMTokenTypes.CHECK_BOX) != null
 
-private val SlugHtmlEscapes = Regex("&(?:amp|quot|lt|gt);")
-
 private fun StringBuilder.appendHeadingText(node: ASTNode, source: String) {
     fun appendLabel(type: IElementType) {
         node.findChildOfType(type)?.let { appendHeadingText(it, source) }
@@ -332,7 +484,24 @@ private fun StringBuilder.appendHeadingText(node: ASTNode, source: String) {
     when (node.type) {
         MarkdownTokenTypes.HTML_TAG -> return
         MarkdownTokenTypes.EOL, MarkdownTokenTypes.HARD_LINE_BREAK -> append(' ')
-        MarkdownElementTypes.INLINE_LINK, MarkdownElementTypes.IMAGE -> appendLabel(MarkdownElementTypes.LINK_TEXT)
+        MarkdownElementTypes.AUTOLINK -> {
+            val literal = node.getTextInNode(source).removeSurrounding("<", ">")
+            append(EntityConverter.replaceEntities(literal, processEntities = false, processEscapes = false))
+        }
+        MarkdownElementTypes.IMAGE -> children.firstOrNull { it !is LeafASTNode }?.let { appendHeadingText(it, source) }
+        MarkdownElementTypes.INLINE_LINK -> appendLabel(MarkdownElementTypes.LINK_TEXT)
+        MarkdownElementTypes.LINK_TEXT, MarkdownElementTypes.LINK_LABEL -> {
+            for (index in 1 until children.lastIndex) {
+                // Inside image descriptions the lexer emits a nested image as '!' plus a link.
+                if (children[index].type == MarkdownTokenTypes.EXCLAMATION_MARK &&
+                    children[index + 1].type == MarkdownElementTypes.INLINE_LINK
+                ) continue
+                appendHeadingText(children[index], source)
+            }
+        }
+        GFMElementTypes.STRIKETHROUGH -> {
+            for (child in children) if (child.type != GFMTokenTypes.TILDE) appendHeadingText(child, source)
+        }
         MarkdownElementTypes.FULL_REFERENCE_LINK, MarkdownElementTypes.SHORT_REFERENCE_LINK ->
             if (node.findChildOfType(MarkdownElementTypes.LINK_TEXT) != null) appendLabel(MarkdownElementTypes.LINK_TEXT)
             else appendLabel(MarkdownElementTypes.LINK_LABEL)
@@ -344,7 +513,7 @@ private fun StringBuilder.appendHeadingText(node: ASTNode, source: String) {
             for (index in delimiterCount until children.size - delimiterCount) appendHeadingText(children[index], source)
         }
         else -> {
-            if (children.isEmpty()) append(HtmlGenerator.leafText(source, node))
+            if (children.isEmpty()) append(markdownLeafHtml(source, node))
             else for (child in children) appendHeadingText(child, source)
         }
     }

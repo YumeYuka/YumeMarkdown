@@ -215,9 +215,12 @@ private fun githubReference(
     repository: GithubRepository?,
     references: Map<String, GithubReferenceSnapshot>,
 ): GithubReference? {
-    if ('@' in written && GithubEmail.matches(written)) {
-        val href = "mailto:$written"
-        return GithubReference(href).takeIf { isSafeHtmlMailto(href) }
+    if ('@' in written) {
+        val address = if (written.startsWith("mailto:", ignoreCase = true)) written.substring(7) else written
+        if (GithubEmail.matches(address)) {
+            val href = "mailto:$address"
+            return GithubReference(href).takeIf { isSafeHtmlMailto(href) }
+        }
     }
     if (repository == null) return null
     if (written.startsWith("https://", ignoreCase = true)) return githubUrlReference(written, repository)
