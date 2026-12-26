@@ -1,8 +1,18 @@
-# GitHub 正文的原生 Compose 渲染
+# YumeMarkdown
 
-`markdown:core` 通过 `GithubHtmlParser.parse(html, options)` 将 GitHub 返回的 HTML 清洗成不可变文档。`markdown:compose` 提供 `NativeHtmlDocument`、`NativeHtmlViewport` 和供宿主懒列表使用的 `NativeHtmlBlockItem`。网络请求、图片解码和业务回调由 `feature:markdown` 接入。
+原生 Android Compose 正文渲染库。`:core`（Kotlin/JVM）通过 `GithubHtmlParser.parse(html, options)` 将 GitHub HTML 清洗成不可变文档。`:compose` 提供 `NativeHtmlDocument`、`NativeHtmlViewport` 和供宿主懒列表使用的 `NativeHtmlBlockItem`。渲染不依赖 WebView 或 JavaScript。
 
-Yumehub 从 GitHub 读取 README、Issue 和评论的 HTML。原始 Markdown 预览仍调用 GitHub 的 GFM 接口。已有 HTML 可以在本地解析和排版，正文和 SVG 绘制不使用 WebView 或 JavaScript。
+输入是 HTML，不是原始 Markdown。宿主负责 Markdown 转换、网络请求、图片解码和业务回调，可通过 `NativeHtmlSlots` 和 `NativeHtmlActions` 接入。下文的阅读工具、图片预取和缓存策略描述的是 Yumehub 的宿主实现。
+
+## 独立构建与接入
+
+使用 JDK 21 或更高版本和 Android SDK 37.2，设置 `ANDROID_HOME` 或在本仓库的 `local.properties` 中指定 `sdk.dir`。
+
+```sh
+./gradlew :core:test :compose:testDebugUnitTest :compose:assembleDebug
+```
+
+Windows 使用 `gradlew.bat`。无需检出 Yumehub 或配置 GitHub Packages。其他 Gradle 工程可在 `settings.gradle.kts` 中添加 `includeBuild("路径/YumeMarkdown")`，然后在 Android 模块中声明 `implementation("moe.yumeyuka.markdown:compose")`，该模块同时导出 `:core`。
 
 ## 支持范围
 
@@ -22,6 +32,4 @@ Yumehub 从 GitHub 读取 README、Issue 和评论的 HTML。原始 Markdown 预
 
 ## 回归验证
 
-运行 `:markdown:core:test`、`:markdown:compose:testDebugUnitTest`、`:feature:markdown:testDebugUnitTest`。在 Android 设备上运行 `NativeMarkdownSvgRenderingTest` 和 `NativeMarkdownBlocksTest`，检查动画进度、暂停续播、静态文字、代码换行与表格滚动。性能检查时分别采集滚动与持续播放的 `dumpsys gfxinfo`，避免将截图耗时混进播放采样。
-
-冷启动、探索页、固定长文档与联网主页的复测步骤见 [Android 阅读性能测试](../benchmark/README.md)。
+在 [Yumehub](https://github.com/YumeYuka/Yumehub) 中运行 `:feature:markdown:testDebugUnitTest`。在 Android 设备上运行宿主的 `NativeMarkdownSvgRenderingTest` 和 `NativeMarkdownBlocksTest`，检查动画进度、暂停续播、静态文字、代码换行与表格滚动。性能复测见 [Android 阅读性能测试](https://github.com/YumeYuka/Yumehub/blob/Moe/benchmark/README.md)。
