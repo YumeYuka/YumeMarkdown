@@ -7,6 +7,8 @@
 
 package moe.yumeyuka.markdown.core
 
+import com.fleeksoft.ksoup.nodes.Document as DomDocument
+import com.fleeksoft.ksoup.nodes.Element
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -25,7 +27,7 @@ import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.html.entities.EntityConverter
 import org.intellij.markdown.parser.LinkMap
 
-internal fun generateMarkdownHtml(
+internal fun generateMarkdownDocument(
     source: String,
     root: ASTNode,
     descriptor: MarkdownFlavourDescriptor,
@@ -33,7 +35,8 @@ internal fun generateMarkdownHtml(
     github: Boolean,
     mayHaveFootnotes: Boolean,
     taskMarkerOffsets: MutableList<Int>,
-): String {
+    hasRawHtml: Boolean,
+): Document {
     val links = LinkMap.buildLinkMap(root, source)
     val providers = descriptor.createHtmlGeneratingProviders(links, null).toMutableMap()
     providers.remove(MarkdownElementTypes.MARKDOWN_FILE) // Generate a fragment, not a body tag.
@@ -121,9 +124,20 @@ internal fun generateMarkdownHtml(
             }
         }
     }
-    val renderer = MarkdownTagRenderer(source, options, github)
-    val main = HtmlGenerator(source, root, providers).generateHtml(renderer)
-    return footnotes?.appendSection(main, providers, renderer) ?: main
+    val session = ParseSession(options, github)
+    val budget = MarkdownOutputBudget(options)
+    val renderer = MarkdownTagRenderer(source, budget, github, hasRawHtml)
+    fun render(node: ASTNode, target: Element) {
+        val dom = renderer.dom
+        dom?.start(target)
+        val html = HtmlGenerator(source, node, providers).generateHtml(renderer)
+        if (dom != null) dom.flush() else session.parseBody(html, target)
+    }
+    val document = DomDocument.createShell("")
+    val body = document.body()
+    render(root, body)
+    footnotes?.appendSection(body, budget, ::render)
+    return session.convert(document, expandEmoji = ':' in source)
 }
 
 private class LiteralMarkdownText(private val escapes: MarkdownEscapedWords?) : GeneratingProvider {
@@ -154,12 +168,12 @@ private class MathProvider(private val display: Boolean) : GeneratingProvider {
 
 private class MarkdownTagRenderer(
     private val source: String,
-    options: HtmlParseOptions,
+    private val budget: MarkdownOutputBudget,
     private val github: Boolean,
+    hasRawHtml: Boolean,
 ) : HtmlGenerator.DefaultTagRenderer(DUMMY_ATTRIBUTES_CUSTOMIZER, false) {
     private val headings = mutableMapOf<String, Int>()
-    private var remainingChars = options.maxHtmlBytes
-    private var remainingElements = options.maxNodes
+    val dom = if (hasRawHtml) null else MarkdownDom(budget)
     private var leftAlignedColumns = emptyList<Boolean>()
     private var column = 0
 
@@ -169,7 +183,7 @@ private class MarkdownTagRenderer(
         vararg attributes: CharSequence?,
         autoClose: Boolean,
     ): CharSequence {
-        if (--remainingElements < 0) throw HtmlParseException("Markdown 节点数超过允许范围")
+        budget.element()
         // The GFM provider omits align for both :--- and ---. They differ for headers,
         // which are centered by default. Only inline content can occur inside GFM cells.
         when (tagName) {
@@ -206,7 +220,12 @@ private class MarkdownTagRenderer(
             }
         } else null
         if (github && (tagName == "ul" || tagName == "ol") && node.parent?.type == MarkdownElementTypes.LIST_ITEM) {
-            return bound("\n" + super.openTag(node, tagName, *attributes, extraAttribute, autoClose = autoClose))
+            if (dom == null) return bound("\n" + super.openTag(node, tagName, *attributes, extraAttribute, autoClose = autoClose))
+            printHtml("\n")
+        }
+        if (dom != null) {
+            dom.open(tagName.toString(), attributes, extraAttribute, language, autoClose)
+            return ""
         }
         return bound(when {
             language != null -> super.openTag(node, tagName, language, autoClose = autoClose)
@@ -215,11 +234,19 @@ private class MarkdownTagRenderer(
         })
     }
 
-    override fun closeTag(tagName: CharSequence): CharSequence = bound(super.closeTag(tagName))
+    override fun closeTag(tagName: CharSequence): CharSequence {
+        if (dom == null) return bound(super.closeTag(tagName))
+        dom.close(tagName)
+        return ""
+    }
 
     private var svgDepth = 0
 
     override fun printHtml(html: CharSequence): CharSequence {
+        if (dom != null) {
+            dom.content(html)
+            return ""
+        }
         if (github && html.startsWith("<input type=\"checkbox\" class=\"task-list-item-checkbox\"")) {
             return bound("$html ")
         }
@@ -246,9 +273,7 @@ private class MarkdownTagRenderer(
     }
 
     private fun bound(html: CharSequence): CharSequence {
-        // The final HTML pass accounts for exact UTF-8 bytes; cap intermediate allocation as it is emitted.
-        remainingChars -= html.length
-        if (remainingChars < 0) throw HtmlParseException("Markdown 生成的 HTML 超过允许的字节数")
+        budget.consume(html)
         return html
     }
 

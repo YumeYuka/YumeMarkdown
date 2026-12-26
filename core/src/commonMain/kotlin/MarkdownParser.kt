@@ -7,6 +7,7 @@
 
 package moe.yumeyuka.markdown.core
 
+import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
@@ -92,11 +93,11 @@ object MarkdownParser {
             cancellationToken = budget,
         ).buildMarkdownTreeFromString(source as CharSequence)
         budget.checkTree(tree)
-        // Inert intermediate markup goes through the same URL, HTML and SVG policies as server HTML.
+        // HTML tags can span Markdown blocks. Only those documents need HTML tree repair.
         val markers = mutableListOf<Int>()
-        val html = generateMarkdownHtml(source, tree, descriptor, options, github, mayHaveFootnotes, markers)
-        if (!github) return GithubHtmlParser.parse(html, options)
-        val document = GithubHtmlParser.parseMarkdown(html, options)
+        val document = generateMarkdownDocument(
+            source, tree, descriptor, options, github, mayHaveFootnotes, markers, budget.hasRawHtml,
+        )
         // Raw HTML can introduce extra checkboxes. Never apply a mismatched ordinal to Markdown.
         if (markers.isEmpty() || markers.size != document.taskCount) return document
         if (source.length != markdown.length) {
@@ -122,6 +123,8 @@ private class MarkdownBudget(sourceLength: Int, private val options: HtmlParseOp
     private val maxSyntaxDepth = (options.maxDepth * 2L + 4).coerceAtMost(512).toInt()
     private var remainingSteps = sourceLength * 16L + maxSyntaxNodes * 16L
     var production: ProductionHolder? = null
+    var hasRawHtml = false
+        private set
     private var checkedNodes = 0
     private var markerEnd = -1
     private var markerDepth = 0
@@ -152,6 +155,9 @@ private class MarkdownBudget(sourceLength: Int, private val options: HtmlParseOp
         fun visit(node: ASTNode, depth: Int) {
             if (depth > maxSyntaxDepth) tooDeep()
             if (--remaining < 0) tooManyNodes()
+            if (node.type == MarkdownElementTypes.HTML_BLOCK || node.type == MarkdownTokenTypes.HTML_TAG) {
+                hasRawHtml = true
+            }
             if (node.type == GFMElementTypes.TABLE) {
                 // GFM pads every short row to the header width, which can amplify sparse input.
                 val header = node.children.firstOrNull { it.type == GFMElementTypes.HEADER }

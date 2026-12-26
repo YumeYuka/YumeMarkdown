@@ -25,18 +25,15 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** 服务端 HTML 与本地 Markdown 共用清洗和建模管线；不执行脚本，也不请求网络。 */
 object GithubHtmlParser {
-    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): Document =
-        parse(html, options, gfm = false)
-
-    internal fun parseMarkdown(html: String, options: HtmlParseOptions): Document =
-        parse(html, options, gfm = true)
-
-    private fun parse(html: String, options: HtmlParseOptions, gfm: Boolean): Document {
+    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): Document {
         require(options.maxHtmlBytes > 0 && options.maxNodes > 0 && options.maxDepth > 0)
         if (html.exceedsUtf8Limit(options.maxHtmlBytes)) {
             throw HtmlParseException("HTML 超过允许的字节数")
         }
-        return ParseSession(options, gfm).parse(html)
+        val session = ParseSession(options, gfm = false)
+        val document = DomDocument.createShell("")
+        session.parseBody(html, document.body())
+        return session.convert(document, expandEmoji = false)
     }
 }
 
@@ -44,6 +41,10 @@ object GithubHtmlParser {
 internal fun String.exceedsUtf8Limit(limit: Int): Boolean {
     if (length > limit) return true
     if (length <= limit / 3) return false
+    return remainingUtf8Bytes(limit) < 0
+}
+
+internal fun CharSequence.remainingUtf8Bytes(limit: Int): Int {
     var remaining = limit
     var index = 0
     while (index < length) {
@@ -59,12 +60,12 @@ internal fun String.exceedsUtf8Limit(limit: Int): Boolean {
                 char.isSurrogate() -> 1
                 else -> 3
             }
-        if (remaining < 0) return true
+        if (remaining < 0) break
     }
-    return false
+    return remaining
 }
 
-private class ParseSession(private val options: HtmlParseOptions, private val gfm: Boolean) {
+internal class ParseSession(private val options: HtmlParseOptions, private val gfm: Boolean) {
     private val diagnostics = mutableListOf<HtmlDiagnostic>()
     private val anchors = linkedMapOf<String, HtmlAnchor>()
     // Ksoup Node compares and hashes by identity, independently of DOM mutations.
@@ -81,13 +82,12 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
         if (gfm && options.references.isNotEmpty() && isGithubConversation(options)) options.references else emptyMap()
     private var remainingTitleBytes = options.maxHtmlBytes
 
-    fun parse(html: String): Document {
-        val document = parseBody(html)
+    fun convert(document: DomDocument, expandEmoji: Boolean): Document {
         document.outputSettings().prettyPrint(false)
         val body = document.body()
         validateTree(body)
         if (gfm) {
-            if (':' in html) remainingNodes = expandGithubEmoji(body, remainingNodes)
+            if (expandEmoji) remainingNodes = expandGithubEmoji(body, remainingNodes)
             remainingNodes = enrichGithubReferences(body, options, remainingNodes)
         }
         sanitize(body)
@@ -132,9 +132,7 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
         }
     }
 
-    private fun parseBody(html: String): DomDocument {
-        val shell = DomDocument.createShell("")
-        val body = shell.body()
+    fun parseBody(html: String, body: Element) {
         // Ksoup's own depth cap silently truncates open elements. Reject over-budget input instead.
         val parser = Parser.htmlParser().setMaxDepth(Int.MAX_VALUE)
         val tree = parser.getTreeBuilder()
@@ -168,7 +166,6 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
             tree.nodeListener(null)
             tree.completeParse()
         }
-        return shell
     }
 
     private fun validateTree(body: Element) {

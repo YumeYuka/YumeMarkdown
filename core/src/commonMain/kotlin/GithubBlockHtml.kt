@@ -7,7 +7,7 @@
 
 package moe.yumeyuka.markdown.core
 
-import org.intellij.markdown.IElementType
+import com.fleeksoft.ksoup.nodes.Element
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.acceptChildren
@@ -94,53 +94,44 @@ internal class GithubFootnotes(private val source: String, root: ASTNode) : Gene
     }
 
     fun appendSection(
-        main: String,
-        providers: Map<IElementType, GeneratingProvider>,
-        renderer: HtmlGenerator.TagRenderer,
-    ): String {
-        if (used.isEmpty()) return main
-        val bodies = ArrayList<String>()
-        // Rendering a note may discover other notes (or add another reference to an earlier note).
-        while (bodies.size < used.size) {
-            val note = used[bodies.size]
+        body: Element,
+        budget: MarkdownOutputBudget,
+        render: (ASTNode, Element) -> Unit,
+    ) {
+        if (used.isEmpty()) return
+        val section = budget.append(body, "section", "class=\"footnotes\"", "data-footnotes")
+        val list = budget.append(section, "ol")
+        // Rendering a note may discover another note or a reference back to an earlier one.
+        val targets = ArrayList<Element>()
+        while (targets.size < used.size) {
+            val note = used[targets.size]
+            val item = budget.append(list, "li", "id=\"${attribute(note.id)}\"")
             rendering = note.node
-            bodies.add(HtmlGenerator(source, note.node, providers).generateHtml(renderer))
+            render(note.node, item)
+            val last = item.lastChild()
+            targets.add(if (last is Element && last.normalName() == "p") last else item)
         }
-        val section = used.first().node
-        return buildString {
-            append(main)
-            append(renderer.openTag(section, "section", "class=\"footnotes\"", "data-footnotes", autoClose = false))
-            append(renderer.openTag(section, "ol", autoClose = false))
-            for ((index, note) in used.withIndex()) {
-                append(renderer.openTag(note.node, "li", "id=\"${attribute(note.id)}\"", autoClose = false))
-                val body = bodies[index]
-                // Match GitHub's inline backrefs at the end of a final paragraph.
-                val lastBlock = note.node.children.lastOrNull {
-                    it.children.isNotEmpty() && it.type != FootnoteDefinition && it.type != MarkdownElementTypes.LINK_DEFINITION
+        for ((index, note) in used.withIndex()) {
+            val target = targets[index]
+            for ((occurrence, id) in note.references.withIndex()) {
+                if (target.normalName() == "p" || occurrence > 0) {
+                    budget.consume(" ")
+                    target.appendText(" ")
                 }
-                val inParagraph = lastBlock?.type == MarkdownElementTypes.PARAGRAPH && body.endsWith("</p>")
-                append(body, 0, if (inParagraph) body.length - 4 else body.length)
-                for ((occurrence, id) in note.references.withIndex()) {
-                    if (inParagraph || occurrence > 0) append(renderer.printHtml(" "))
-                    val ordinal = if (occurrence == 0) "${note.index}" else "${note.index}-${occurrence + 1}"
-                    append(renderer.openTag(
-                        note.node, "a", "href=\"#${fragment(id)}\"", "class=\"data-footnote-backref\"",
-                        "data-footnote-backref", "data-footnote-backref-idx=\"$ordinal\"",
-                        "aria-label=\"Back to reference $ordinal\"", autoClose = false,
-                    ))
-                    append(renderer.printHtml("↩"))
-                    if (occurrence > 0) {
-                        append(renderer.openTag(note.node, "sup", autoClose = false))
-                        append(renderer.printHtml((occurrence + 1).toString()))
-                        append(renderer.closeTag("sup"))
-                    }
-                    append(renderer.closeTag("a"))
+                val ordinal = if (occurrence == 0) "${note.index}" else "${note.index}-${occurrence + 1}"
+                val back = budget.append(
+                    target, "a", "href=\"#${fragment(id)}\"", "class=\"data-footnote-backref\"",
+                    "data-footnote-backref", "data-footnote-backref-idx=\"$ordinal\"",
+                    "aria-label=\"Back to reference $ordinal\"",
+                )
+                budget.consume("↩")
+                back.appendText("↩")
+                if (occurrence > 0) {
+                    val number = (occurrence + 1).toString()
+                    budget.consume(number)
+                    budget.append(back, "sup").appendText(number)
                 }
-                if (inParagraph) append("</p>") // Already counted by the renderer when generating the body.
-                append(renderer.closeTag("li"))
             }
-            append(renderer.closeTag("ol"))
-            append(renderer.closeTag("section"))
         }
     }
 

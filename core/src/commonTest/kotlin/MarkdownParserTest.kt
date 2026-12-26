@@ -17,6 +17,53 @@ import kotlin.test.assertTrue
 
 class MarkdownParserTest {
     @Test
+    fun markdownAndMixedHtmlAgreeOnEntitiesCodeAndStructuralTokens() {
+        val source = """
+            # Rock &amp; Roll
+
+            A &lt;tag&gt; &amp;amp; [link](https://example.org/?a=1&b=2 "a &amp; b")${"  "}
+            next ![a &amp; b](https://example.org/logo.png)
+
+            ---
+
+            - [x] first
+            - [ ] second
+
+            | A | B |
+            | --- | --- |
+            | one |
+
+            ```diff
+            +<i>&amp;</i>
+            ```
+
+                <hr />
+        """.trimIndent()
+        for (flavor in MarkdownFlavor.entries) {
+            val direct = MarkdownParser.parse(source, flavor = flavor)
+            val mixed = MarkdownParser.parse("$source\n\n<!-- end -->", flavor = flavor)
+            assertEquals(mixed.plainText, direct.plainText)
+            assertEquals(mixed.elements(), direct.elements())
+            assertEquals(mixed.taskMarkerOffsets, direct.taskMarkerOffsets)
+            assertTrue("A <tag> &amp;" in direct.plainText)
+            assertEquals(1, direct.elements().count { it.tag == "hr" })
+            assertTrue(direct.elements().none { it.tag == "i" })
+        }
+    }
+
+    @Test
+    fun markdownHonorsExpandedUtf8BudgetAndCrossBlockHtmlNesting() {
+        assertEquals("雪", MarkdownParser.parse("雪", HtmlParseOptions(maxHtmlBytes = 10)).plainText)
+        assertFailsWith<HtmlParseException> {
+            MarkdownParser.parse("雪", HtmlParseOptions(maxHtmlBytes = 9))
+        }
+        val mixed = MarkdownParser.parse("<details>\n\n**inside**\n\n</details>\n\noutside")
+        val details = mixed.elements().single { it.tag == "details" }
+        assertEquals("inside", details.textContent().trim())
+        assertTrue(mixed.plainText.endsWith("outside"))
+    }
+
+    @Test
     fun parsesGfmTasksTablesAndAutolinksWithoutChangingCommonMark() {
         val markdown = """
             3. [X] shipped
