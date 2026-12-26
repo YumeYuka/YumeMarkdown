@@ -65,7 +65,11 @@ subprojects {
             jvm("desktop") { compilerOptions.jvmTarget.set(bytecodeTarget) }
             iosArm64()
             iosSimulatorArm64()
-            wasmJs { browser() }
+            wasmJs {
+                browser {
+                    testTask { useKarma { useChromeHeadless() } }
+                }
+            }
         }
     }
 }

@@ -124,18 +124,26 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 
 ## Run the example app
 
-The [example app](../example/shared/src/commonMain/kotlin/Sample.kt) lets you edit source, compare GFM, CommonMark, and HTML, and switch between GitHub and Material 3 styles in light or dark mode.
+The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Compose UI on all four platforms. Choose an [example](../example/shared/src/commonMain/kotlin/DemoPage.kt) from the tabs or the first menu on a phone: overview, discussion, code, diagrams, SVG, HTML, or a long document.
+
+- Select **Source** to edit. Wide windows show a live preview beside the editor. On a phone, tap **Preview** to see your changes.
+- Switch between **GFM**, **CommonMark**, and **HTML** without changing the source. Each example keeps its own draft and parser selection. **Reset** restores only the current example.
+- Compare GitHub and Material 3 styling and toggle dark mode independently. The examples use local documents; editing does not send text to a server.
 
 Building from source requires JDK 21 and Android SDK Platform 37.2. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties` at the repository root. JS and Wasm tasks also require Node.js 24 and npm. Run commands from the YumeMarkdown root; on Windows use `gradlew.bat` instead of `./gradlew`.
 
 | Target | Command |
 | --- | --- |
 | Launch the desktop app | `./gradlew :example:shared:run` |
+| Build a runnable desktop JAR for the current OS | `./gradlew :example:shared:packageUberJarForCurrentOS` |
 | Start the browser development server | `./gradlew :example:shared:wasmJsBrowserDevelopmentRun` |
 | Build the Android debug APK | `./gradlew :example:android:assembleDebug` |
-| Build the iOS simulator framework (macOS and Xcode) | `./gradlew :example:shared:linkDebugFrameworkIosSimulatorArm64` |
+| Build the production web app | `./gradlew :example:shared:wasmJsBrowserDistribution` |
+| Generate the iOS app project (macOS and Xcode) | `xcodegen generate --spec example/ios/project.yml` |
 
-The iOS task builds a framework, not a standalone app. Link it into an Xcode host app, import `YumeMarkdownSample` in Swift, and present the view controller returned by [`MainKt.mainViewController()`](../example/shared/src/iosMain/kotlin/Main.kt).
+On macOS, install XcodeGen (`brew install xcodegen`), generate the project, and open `example/ios/YumeMarkdownDemo.xcodeproj`. Select the `YumeMarkdownDemo` scheme and an arm64 iPhone simulator, then run. The build embeds the shared Kotlin framework. For a device, select your signing team and a unique bundle identifier.
+
+Serve `example/shared/build/dist/wasmJs/productionExecutable/` over HTTP rather than opening the HTML file directly. The desktop JAR in `example/shared/build/compose/jars/` runs with `java -jar` on the OS and architecture it was built for.
 
 ## Contributing
 
@@ -146,7 +154,7 @@ For rendering reports, include the smallest Markdown or HTML input that reproduc
 ./gradlew :compose:desktopTest :compose:testAndroidHostTest
 ```
 
-The [verification workflow](../.github/workflows/verify.yml) checks the library and examples. Its **Artifacts** section includes `yumemarkdown-android-debug` and `yumemarkdown-web`. The separate [release workflow](../.github/workflows/release.yml) stages a version for review only after the same commit has passed verification on `main`.
+The [verification workflow](../.github/workflows/verify.yml) also runs the playground tests, builds the demo apps, and checks local Maven publication. Download `yumemarkdown-android-debug`, `yumemarkdown-web`, or `yumemarkdown-desktop-linux` under **Artifacts**. The [release workflow](../.github/workflows/release.yml) stages a version for review only after the same commit has passed verification on `main`.
 
 ## Licenses
 

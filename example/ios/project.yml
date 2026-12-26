@@ -1,0 +1,50 @@
+# Copyright (c) 2026 YumeYuka
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+name: YumeMarkdownDemo
+options:
+  deploymentTarget:
+    iOS: '16.0'
+
+targets:
+  YumeMarkdownDemo:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    settings:
+      base:
+        ARCHS: arm64
+        CODE_SIGN_STYLE: Automatic
+        'CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]': 'NO'
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        INFOPLIST_FILE: Info.plist
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -framework
+          - YumeMarkdownSample
+        PRODUCT_BUNDLE_IDENTIFIER: moe.yumeyuka.markdown.sample
+        SWIFT_VERSION: '5.0'
+        TARGETED_DEVICE_FAMILY: '1,2'
+        # Gradle reads and writes outside Xcode's build directory.
+        ENABLE_USER_SCRIPT_SANDBOXING: 'NO'
+    preBuildScripts:
+      - name: Build Kotlin framework
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: |
+          set -eu
+          cd "$SRCROOT/../.."
+          exec bash gradlew :example:shared:embedAndSignAppleFrameworkForXcode
+
+schemes:
+  YumeMarkdownDemo:
+    build:
+      targets:
+        YumeMarkdownDemo: all
+    run:
+      config: Debug

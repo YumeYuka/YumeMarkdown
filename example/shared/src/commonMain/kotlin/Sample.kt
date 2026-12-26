@@ -7,120 +7,244 @@
 
 package moe.yumeyuka.markdown.sample
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.LazyMarkdown
 import moe.yumeyuka.markdown.compose.MarkdownDefaults
 import moe.yumeyuka.markdown.core.DocumentParser
 import moe.yumeyuka.markdown.material3.material3HtmlStyles
 
-private val example = """
-    # YumeMarkdown
-
-    [Jump to diagrams](#diagrams) · **bold**, *italic*, ~~removed~~, `code` and <kbd>Ctrl</kbd>[^keys]
-
-    > [!TIP]
-    > Switch to **HTML** to compare the same alert.
-
-    - [x] No server required
-    - [ ] Edit this document
-
-    | Input | Layout |
-    | :--- | ---: |
-    | Markdown | Shared |
-    | HTML | Shared |
-
-    ```kotlin
-    fun greet(name: String) = "Hello, ${'$'}name!"
-    ```
-
-    ## Diagrams
-
-    ```math
-    \frac{a^2+b^2}{2}
-    ```
-
-    ```mermaid
-    flowchart LR
-    A[Parse] --> B[Layout]
-    B --> C[Draw]
-    ```
-
-    <svg width="212" height="44" viewBox="0 0 212 44" aria-label="Animated circle">
-      <rect width="212" height="44" rx="12" fill="#233449"/>
-      <circle cx="22" cy="22" r="13" fill="#77dbbe">
-        <animate attributeName="cx" values="22;190;22" dur="3s" repeatCount="indefinite"/>
-      </circle>
-    </svg>
-
-    <details><summary>More</summary><p>Rendered by Compose, without a WebView.</p></details>
-
-    [^keys]: Keyboard labels are preserved on every platform.
-""".trimIndent()
+private val formats = linkedMapOf(
+    "GFM" to DocumentParser.Gfm,
+    "CommonMark" to DocumentParser.CommonMark,
+    "HTML" to DocumentParser.Html,
+)
+private val formatNames = formats.keys.toList()
+private val themes = listOf("GitHub", "Material 3")
+private val pageTitles = DemoPage.entries.map { it.title }
 
 @Composable
 fun Sample() {
-    var dark by remember { mutableStateOf(false) }
-    var edit by remember { mutableStateOf(false) }
-    var material by remember { mutableStateOf(false) }
-    var markdown by remember { mutableStateOf(example) }
-    var html by remember {
-        mutableStateOf(
-            """
-            <h1>HTML</h1>
-            <div class="markdown-alert markdown-alert-tip">
-              <p class="markdown-alert-title">Tip</p>
-              <p>Switch to <strong>HTML</strong> to compare the same alert.</p>
-            </div>
-            <pre><code><span class="pl-k">fun</span> <span class="pl-en">greet</span>() = <span class="pl-s">"Hello!"</span></code></pre>
-            <details><summary>More</summary>Native content</details>
-            """.trimIndent(),
-        )
-    }
-    var parser by remember { mutableStateOf(DocumentParser.Gfm) }
-    val source = if (parser == DocumentParser.Html) html else markdown
+    val systemDark = isSystemInDarkTheme()
+    var dark by rememberSaveable { mutableStateOf(systemDark) }
+    var material by rememberSaveable { mutableStateOf(false) }
+    var pageName by rememberSaveable { mutableStateOf(DemoPage.Overview.name) }
+    val page = DemoPage.valueOf(pageName)
+    val documents = rememberSaveableStateHolder()
     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
         val style = if (material) material3HtmlStyles() else MarkdownDefaults.style(dark)
-        Surface(Modifier.fillMaxSize(), color = style.palette.background) {
-            Column(Modifier.safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    TextButton(onClick = { edit = !edit }) { Text(if (edit) "Preview" else "Edit") }
-                    TextButton(onClick = { parser = DocumentParser.Gfm }) { Text("GFM") }
-                    TextButton(onClick = { parser = DocumentParser.CommonMark }) { Text("CommonMark") }
-                    TextButton(onClick = { parser = DocumentParser.Html }) { Text("HTML") }
-                    TextButton(onClick = { dark = !dark }) { Text(if (dark) "Light" else "Dark") }
-                    TextButton(onClick = { material = !material }) { Text(if (material) "GitHub" else "Material 3") }
-                }
-                if (edit) {
-                    OutlinedTextField(
-                        value = source,
-                        onValueChange = { if (parser == DocumentParser.Html) html = it else markdown = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    LazyMarkdown(source, style = style, parser = parser, contentPadding = PaddingValues(16.dp))
+        Surface(color = style.palette.background, contentColor = style.palette.textPrimary) {
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                val wide = maxWidth >= 880.dp
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().background(style.palette.codeBackground).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "YumeMarkdown",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Picker("Theme", if (material) "Material 3" else "GitHub", themes) {
+                            material = it == "Material 3"
+                        }
+                        DarkModeToggle(dark) { dark = it }
+                    }
+                    if (wide) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            DemoPage.entries.forEach { item ->
+                                val selected = item == page
+                                TextButton(onClick = { pageName = item.name }) {
+                                    Text(
+                                        item.title,
+                                        color = if (selected) style.palette.link else style.palette.textSecondary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = style.palette.border)
+                    }
+                    documents.SaveableStateProvider(pageName) {
+                        Playground(page, style, wide, onPage = { pageName = it.name })
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage: (DemoPage) -> Unit) {
+    val initialFormat = formats.entries.first { it.value == page.parser }.key
+    var format by rememberSaveable { mutableStateOf(initialFormat) }
+    // Only persist edits. In particular, don't put the generated long document in saved state.
+    var draft by rememberSaveable { mutableStateOf<String?>(null) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead) }
+    val showSource = if (wide) split else showEditor
+    val source = draft ?: page.source
+    val colors = style.palette
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!wide) {
+                Picker("Example", page.title, pageTitles) { title ->
+                    onPage(DemoPage.entries.first { it.title == title })
+                }
+            }
+            Picker("Parser", format, formatNames) { format = it }
+            TextButton(onClick = { if (wide) split = !split else showEditor = !showEditor }) {
+                Text(when {
+                    !showSource -> "Source"
+                    wide -> "Hide source"
+                    else -> "Preview"
+                })
+            }
+        }
+        HorizontalDivider(color = colors.border)
+        Row(Modifier.fillMaxSize()) {
+            if (showSource) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Source · ${source.length} chars",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                        )
+                        TextButton(
+                            enabled = draft != null || format != initialFormat,
+                            onClick = { draft = null; format = initialFormat },
+                        ) { Text("Reset") }
+                    }
+                    OutlinedTextField(
+                        value = source,
+                        onValueChange = { draft = it.takeUnless { value -> value == page.source } },
+                        modifier = Modifier.fillMaxSize().padding(bottom = 12.dp)
+                            .semantics { contentDescription = "Document source" },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
+                if (wide) VerticalDivider(color = colors.border)
+            }
+            if (!showSource || wide) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    if (source.isBlank()) {
+                        Text("The document is empty. Edit the source to add content.", Modifier.padding(24.dp))
+                    } else {
+                        LazyMarkdown(
+                            content = source,
+                            style = style,
+                            parser = formats.getValue(format),
+                            options = page.options,
+                            modifier = Modifier.widthIn(max = 920.dp),
+                            contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Picker(label: String, current: String, choices: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.semantics { contentDescription = "$label: $current" },
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) {
+            Text(current, maxLines = 1)
+            val color = MaterialTheme.colorScheme.primary
+            Canvas(Modifier.padding(start = 5.dp).size(10.dp)) {
+                val bottom = Offset(center.x, size.height * 0.7f)
+                drawLine(color, Offset(0f, size.height * 0.3f), bottom, 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, bottom, Offset(size.width, size.height * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            choices.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice, fontWeight = if (current == choice) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = { expanded = false; onSelect(choice) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DarkModeToggle(dark: Boolean, onChange: (Boolean) -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurface
+    IconToggleButton(
+        checked = dark,
+        onCheckedChange = onChange,
+        modifier = Modifier.semantics { contentDescription = "Dark mode" },
+    ) {
+        Canvas(Modifier.size(18.dp)) {
+            drawCircle(color, style = Stroke(1.5.dp.toPx()))
+            drawArc(color, if (dark) 90f else -90f, 180f, useCenter = true)
         }
     }
 }

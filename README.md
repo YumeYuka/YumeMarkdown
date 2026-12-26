@@ -20,7 +20,9 @@ The parser also runs on Kotlin/JS without Compose. It parses and sanitizes docum
 
 ## Demo
 
-Try the [sample app](example/shared/src/commonMain/kotlin/Sample.kt) to compare GFM, CommonMark, and HTML, switch themes, and edit the source. [Run it locally](docs/guide.md#run-the-example-app) or download the Android APK and web build from a [successful verification run](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml).
+Explore [seven editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) on Android, desktop, iOS, or the web. Compare GFM and CommonMark, inspect GitHub HTML, or try animated SVG, diagrams, and a long scrolling document.
+
+[Run the playground](docs/guide.md#run-the-example-app) · [Download demo builds](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
 ## Modules
 

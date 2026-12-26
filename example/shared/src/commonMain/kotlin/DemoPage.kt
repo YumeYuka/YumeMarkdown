@@ -1,0 +1,307 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
+package moe.yumeyuka.markdown.sample
+
+import moe.yumeyuka.markdown.core.DocumentParser
+import moe.yumeyuka.markdown.core.HtmlParseOptions
+
+internal enum class DemoPage(
+    val title: String,
+    sourceContent: () -> String,
+    val options: HtmlParseOptions = HtmlParseOptions(),
+    val parser: DocumentParser = DocumentParser.Gfm,
+) {
+    Overview("Overview", ::overviewSource),
+    Discussion(
+        "Discussion",
+        ::discussionSource,
+        options = HtmlParseOptions(
+            pageUrl = "https://github.com/harbor-labs/tide-log/issues/42",
+            viewerLogin = "mira-field",
+        ),
+    ),
+    Code("Code", ::codeSource),
+    Diagrams("Diagrams", ::diagramsSource),
+    Svg("SVG", ::svgSource),
+    Html("HTML", ::htmlSource, parser = DocumentParser.Html),
+    LongRead("Long read", ::longReadSource),
+    ;
+
+    val source: String by lazy(sourceContent)
+}
+
+private fun overviewSource() = """
+    # Tide Log: field release
+
+    Record water levels at the harbor and keep the notes beside the readings.[^datum]
+    [Jump to the field checklist](#field-checklist).
+
+    > [!TIP]
+    > Write down the station and time before the first reading. The best notes still make sense next week.
+
+    | Station | Reading cadence |
+    | :--- | ---: |
+    | North Pier | 5 min |
+    | Ferry Slip | 10 min |
+
+    ```kotlin
+    import kotlin.math.roundToInt
+
+    fun centimeters(meters: Double): Int = (meters * 100).roundToInt()
+    ```
+
+    ## Field checklist
+
+    - [x] Confirm the station identifier.
+    - [ ] Log the first reading.
+    - [ ] Review the readings before handing off the shift.
+
+    <details><summary>What to write in a handoff</summary><p>Include the last confirmed reading, any gaps, and the next planned check.</p></details>
+
+    [^datum]: Heights are measured from each station's marked zero, not from the deck.
+""".trimIndent()
+
+private fun discussionSource() = """
+    # Issue 42: distinguish stale readings
+
+    Thanks, @mira-field. The ferry crew confirmed that a delayed reading looks too much like a fresh one.
+    The label change from #38 is ready to test at North Pier.
+
+    | State | Proposed token | Companion label |
+    | :--- | :--- | :--- |
+    | Current | `#087F5B` | Current |
+    | Delayed | `rgb(180, 83, 9)` | Waiting for a new reading |
+    | Offline | `hsl(218, 18%, 48%)` | No signal |
+
+    > [!NOTE]
+    > Delayed means the last reading is still useful, but outside its expected reporting window.
+
+    > [!IMPORTANT]
+    > Keep the label next to the swatch. Color alone must not carry the status.
+
+    > [!WARNING]
+    > Do not show a missing value as zero: zero is a valid water level.
+
+    Related: harbor-labs/station-kit#12 tracks the same wording on the handheld display. Leave `#38` as literal text when quoting a log entry.
+""".trimIndent()
+
+private fun codeSource() = """
+    # Prevent a false low-water reading
+
+    A field export may contain a water level of zero. It may also contain no reading at all. Preserve the difference all the way to the report.
+
+    ## Format the latest sample
+
+    ```kotlin
+    data class Reading(val levelCm: Int?)
+
+    fun displayLevel(reading: Reading): String =
+        reading.levelCm?.let { "${'$'}it cm" } ?: "No reading"
+    ```
+
+    ## Review the export change
+
+    ```diff
+    diff --git a/Export.kt b/Export.kt
+    --- a/Export.kt
+    +++ b/Export.kt
+    @@ -1,3 +1,3 @@
+     fun exportLevel(reading: Reading): String {
+    -    return (reading.levelCm ?: 0).toString()
+    +    return reading.levelCm?.toString().orEmpty()
+     }
+    ```
+
+    The report uses a human-readable label; the CSV uses an empty cell so downstream tools can still identify missing data.
+""".trimIndent()
+
+private fun diagramsSource() = """
+    # From gauge to shift report
+
+    Two agreeing measurements are averaged. If they disagree by more than the station's tolerance, let the gauge settle and repeat the pair before publishing a height.
+
+    ```math
+    h = \frac{h_1 + h_2}{2}
+    ```
+
+    ## Check a pair of readings
+
+    ```mermaid
+    flowchart TD
+      A[Read gauge twice] --> B{Within tolerance?}
+      B -->|Yes| C[Record mean]
+      B -->|No| D[Check gauge again]
+      D -.-> A
+    ```
+
+    ## Hand off the result
+
+    ```mermaid
+    sequenceDiagram
+      participant A as Gauge
+      participant B as Field log
+      participant C as Shift lead
+      A->>B: Record height
+      B->>C: Share shift report
+      C-->>B: Confirm receipt
+    ```
+
+    Until the handoff is confirmed, leave the entry marked as unreviewed.
+""".trimIndent()
+
+private fun svgSource() = """
+    # Harbor scan
+
+    The survey boat sweeps the basin before it docks. This schematic shows the sweep and three fixed returns; it is not a live feed.
+
+    <svg xmlns="http://www.w3.org/2000/svg" width="352" height="184" viewBox="0 0 352 184" aria-label="Radar sweep across three harbor markers">
+      <rect width="352" height="184" rx="16" fill="#101d2b"/>
+      <path d="M32 46V26H52 M300 26H320V46 M32 138V158H52 M300 158H320V138" fill="none" stroke="#365266" stroke-width="2"/>
+      <g fill="none" stroke="#365266">
+        <circle cx="176" cy="92" r="22"/>
+        <circle cx="176" cy="92" r="44"/>
+        <circle cx="176" cy="92" r="66"/>
+        <path d="M110 92H242 M176 26V158" stroke-dasharray="3 4"/>
+      </g>
+      <g transform="rotate(0 176 92)">
+        <animateTransform attributeName="transform" type="rotate" values="0 176 92;360 176 92" dur="6s" repeatCount="indefinite"/>
+        <path d="M176 92L143 35A66 66 0 0 1 176 26Z" fill="#47d9b0" fill-opacity="0.24"/>
+        <path d="M176 92V26" stroke="#47d9b0" stroke-width="2" stroke-linecap="round"/>
+      </g>
+      <circle cx="176" cy="92" r="3" fill="#47d9b0"/>
+      <g fill="#ffce78">
+        <circle cx="153" cy="57" r="4"/>
+        <circle cx="223" cy="75" r="4"/>
+        <circle cx="192" cy="130" r="4"/>
+      </g>
+      <circle cx="153" cy="57" r="5" fill="none" stroke="#ffce78">
+        <animate attributeName="r" values="5;12;5" dur="3s" repeatCount="indefinite"/>
+        <animate attributeName="stroke-opacity" values="0.8;0.1;0.8" dur="3s" repeatCount="indefinite"/>
+      </circle>
+    </svg>
+
+    **Reading the scan:** the center marks the boat, the rings show relative distance, and the amber dots mark fixed returns. The drawing is self-contained and uses declarative animation instead of scripts.
+""".trimIndent()
+
+private fun htmlSource() = """
+    <h1 id="shift-handoff">North Pier shift handoff</h1>
+    <p>Evening crew: the gauge was checked at 18:10. <a href="#event-log">Jump to the event log</a> for the two outstanding observations.</p>
+
+    <div class="markdown-alert markdown-alert-important">
+      <p class="markdown-alert-title">Important</p>
+      <p>Keep the pier and slip records separate. Their gauges use <strong>different zero marks</strong>.</p>
+    </div>
+
+    <details>
+      <summary>Inspect the export command</summary>
+      <pre><code><span class="pl-en">tide-log</span> export --station <span class="pl-s">"north-pier"</span> --format csv</code></pre>
+      <p>In the terminal, use <kbd>Ctrl</kbd> + <kbd>C</kbd> to cancel an export that targets the wrong station.</p>
+    </details>
+
+    <h2 id="event-log">Event log</h2>
+    <table>
+      <thead><tr><th scope="col">Time</th><th scope="col">Observation</th></tr></thead>
+      <tbody>
+        <tr><td>18:20</td><td>Boat wake disturbed the gauge; reading discarded.</td></tr>
+        <tr><td>18:25</td><td>Gauge settled. The depot still needs to confirm receipt.</td></tr>
+      </tbody>
+    </table>
+    <p><a href="#shift-handoff">Back to the handoff</a></p>
+""".trimIndent()
+
+private fun longReadSource() = """
+    # Harbor observer's field guide
+
+    A station notebook is only useful if a second observer can work from it. This guide follows a reading from the first walk down the pier to the end-of-shift handoff. Use it with the local station card; the card controls the cadence and operating limits.
+
+    ## Contents
+
+    - [Choose a reference](#choose-a-reference)
+    - [Open the station](#open-the-station)
+    - [Read the gauge](#read-the-gauge)
+    - [Handle an interrupted run](#handle-an-interrupted-run)
+    - [Reconcile the notebook](#reconcile-the-notebook)
+    - [Hand off the shift](#hand-off-the-shift)
+    - [Pocket checklist](#pocket-checklist)
+
+    ## Choose a reference
+
+    Write the station name exactly as it appears on its card. A familiar nickname is fine in conversation, but a reading labeled “the old pier” cannot be matched reliably to a station once the notebooks leave the harbor.
+
+    Find the mark that establishes the local zero. It is not necessarily the lowest visible number on the gauge. The published station card includes a description of the mark and how to recognize it from the usual observation point. Record the edition of the card so a later reader can retrieve the same description.
+
+    > One height, one station, one reference. If any of the three is unknown, leave the reading provisional.
+
+    A reading above one station's zero is not directly comparable with the same number above another station's zero. Keep the station name with copied values, even when a summary table looks redundant.
+
+    ## Open the station
+
+    Observe the site before opening the notebook. A maintenance crew may have moved the temporary marker, or a moored boat may hide the lower half of the scale. The opening entry should describe anything that changes how a later reading is interpreted, not just whether the gauge is visible.
+
+    1. Verify the station and reference against the card.
+    2. Record the observer, local date, time zone, and start time.
+    3. Compare the device clock with the station clock and note any difference.
+    4. Record the planned cadence and the observation position.
+
+    | Entry | Example | Why it matters |
+    | :--- | :--- | :--- |
+    | Station | North Pier | Identifies the gauge and reference |
+    | Time | 08:10, UTC+01:00 | Lines up records from different clocks |
+    | Position | Upper landing | Explains how the scale was viewed |
+    | Condition | Ferry wake on arrival | Explains a delayed first reading |
+
+    Starting late is not the same as finding missing data. Record when you arrived and when the first usable observation was made. An empty slot before you arrived should not suggest there was an equipment failure.
+
+    ## Read the gauge
+
+    Look at the scale from the observation position on the card. Do not move toward the edge to improve your view; if a number cannot be read from the designated position, note the obstruction instead. When wind or a wake disturbs the surface, use the station's settling interval before trying again.
+
+    ### Record without rounding twice
+
+    Keep the observed value at the precision the gauge supports. Convert units once for the final report and keep the original in the notebook. A value copied from a rounded report should not silently replace the original measurement.
+
+    ### Make uncertainty visible
+
+    Distinguish what you saw from what you inferred. “Surface crossed the 84 cm mark twice within the interval” is an observation. “A ferry wake probably caused it” is an interpretation. Both can be helpful, but only the first can be checked against another observer's record without sharing the same assumption.
+
+    [Back to contents](#contents)
+
+    ## Handle an interrupted run
+
+    When the scale is obscured for a scheduled reading, log a gap at the scheduled time and describe what prevented the reading. Resume at the next usable observation; do not infer the missing measurement from adjacent heights. If a report includes an estimate, label it distinctly and keep the gap in the original record.
+
+    > [!CAUTION]
+    > Zero means the water was at the reference mark. It never means that the gauge could not be read.
+
+    A long interruption deserves a start and end time, rather than a row of identical comments. Link each affected slot to the same incident note. Give the next shift a concrete way to check whether the obstruction is still present, such as “look for the work barge between the marker and the landing.”
+
+    ## Reconcile the notebook
+
+    Compare the report with the original in chronological order. Check the edges first: the opening observation, each missing interval, and the last confirmed reading. Small transcription errors tend to hide where a date, unit, or recording mode changes.
+
+    If a correction is necessary, record the original value, the corrected value, and why it was changed. If two observers disagree and neither record can be ruled out, retain both observations and flag the discrepancy for review. Do not average conflicting entries merely to make the report look complete.
+
+    <details><summary>Example correction</summary><p>09:30: the report showed 48 cm. The notebook and the second observer both record 84 cm. Corrected the report to 84 cm; the copied digits had been transposed.</p></details>
+
+    ## Hand off the shift
+
+    A shift handoff is a short brief, not a retelling of the notebook. Start with the last confirmed reading and its time. Follow with the state of the gauge, unresolved gaps, and the next planned check. Tell the incoming observer what would change the plan.
+
+    > North Pier last confirmed 84 cm at 09:30. The 09:35 entry is missing because the scale was obscured. The view is clear again. Check the gauge at 09:40 before resuming the normal cadence.
+
+    Ask the incoming observer to confirm receipt and read back the next action. Keep the notebook with the original observer until that acknowledgment is recorded. If no one is available, record who was notified and when; never mark a handoff complete on the strength of a message sent but not read.
+
+    ## Pocket checklist
+
+    - [ ] Station, reference, and clock noted.
+    - [ ] Last confirmed observation identifiable in the original notebook.
+    - [ ] Gaps explained without inventing values.
+    - [ ] Next check named and acknowledged.
+
+    To review the procedure, [return to the contents](#contents). To start a new log, [go back to the field guide heading](#harbor-observers-field-guide).
+""".trimIndent()

@@ -7,18 +7,19 @@ name: YumeMarkdown
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,27 +27,61 @@ jobs:
       - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-37.2'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Verify library targets and local publications
+      - name: Test JVM, Android host, Node and browser targets
         run: >-
-          bash gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
-          :compose:desktopTest :compose:testAndroidHostTest
-          :core:iosSimulatorArm64Test publishToMavenLocal
-      - name: Build example targets
+          ./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
+          :compose:desktopTest :compose:testAndroidHostTest :compose:wasmJsBrowserTest
+          :example:shared:desktopTest :example:shared:testAndroidHostTest :example:shared:wasmJsBrowserTest
+      - name: Build Android, desktop and web demos
         run: >-
-          bash gradlew :example:android:assembleDebug
-          :example:shared:compileKotlinDesktop :example:shared:wasmJsBrowserDistribution
-          :example:shared:linkDebugFrameworkIosSimulatorArm64
-      - name: Upload Android debug APK
-        uses: actions/upload-artifact@v4
+          ./gradlew :example:android:assembleDebug :example:android:assembleRelease :example:android:lintRelease
+          :example:shared:packageUberJarForCurrentOS :example:shared:wasmJsBrowserDistribution
+      - uses: actions/upload-artifact@v4
         with:
           name: yumemarkdown-android-debug
           path: example/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          overwrite: true
-      - name: Upload web distribution
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yumemarkdown-desktop-linux
+          path: example/shared/build/compose/jars/*.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         with:
           name: yumemarkdown-web
           path: example/shared/build/dist/wasmJs/productionExecutable/
           if-no-files-found: error
-          overwrite: true
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-37.2'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run simulator tests and publish all targets locally
+        run: >-
+          ./gradlew :core:iosSimulatorArm64Test :compose:iosSimulatorArm64Test
+          :example:shared:iosSimulatorArm64Test :example:shared:linkReleaseFrameworkIosArm64
+          publishToMavenLocal
+      - name: Build the iOS simulator app
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec example/ios/project.yml
+          xcodebuild -project example/ios/YumeMarkdownDemo.xcodeproj -scheme YumeMarkdownDemo \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath example/ios/build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Launch the iOS demo
+        run: |
+          device=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" example/ios/build/DerivedData/Build/Products/Debug-iphonesimulator/YumeMarkdownDemo.app
+          xcrun simctl launch "$device" moe.yumeyuka.markdown.sample

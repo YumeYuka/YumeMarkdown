@@ -124,18 +124,26 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 ## 运行示例应用
 
-[示例应用](../example/shared/src/commonMain/kotlin/Sample.kt) 支持编辑源码、对比 GFM、CommonMark 和 HTML，并在明暗模式下切换 GitHub 和 Material 3 样式。
+[演示工作台](../example/shared/src/commonMain/kotlin/Sample.kt)在四个平台上共用一套 Compose 界面。通过标签栏或手机上的第一个菜单选择[示例](../example/shared/src/commonMain/kotlin/DemoPage.kt)：概览、讨论、代码、图表、SVG、HTML 或长文档。
+
+- 点击 **Source** 编辑源码。宽窗口在右侧实时预览，手机上点击 **Preview** 查看结果。
+- 切换 **GFM**、**CommonMark** 和 **HTML** 不会更改源码。各示例分别保留草稿和解析模式，**Reset** 只重置当前示例。
+- 可对比 GitHub 与 Material 3 样式，独立切换深色模式。示例使用本地文档，编辑时不会把内容发给服务器。
 
 从源码构建需要 JDK 21 和 Android SDK Platform 37.2。通过 `ANDROID_HOME` 或仓库根目录 `local.properties` 中的 `sdk.dir` 指定 SDK 路径。JS 和 Wasm 任务还需要 Node.js 24 与 npm。请在 YumeMarkdown 根目录运行以下命令；Windows 上用 `gradlew.bat` 替代 `./gradlew`。
 
 | 目标 | 命令 |
 | --- | --- |
 | 启动桌面应用 | `./gradlew :example:shared:run` |
+| 打包当前系统可运行的桌面 JAR | `./gradlew :example:shared:packageUberJarForCurrentOS` |
 | 启动浏览器开发服务器 | `./gradlew :example:shared:wasmJsBrowserDevelopmentRun` |
 | 构建 Android 调试 APK | `./gradlew :example:android:assembleDebug` |
-| 构建 iOS 模拟器框架（macOS 和 Xcode） | `./gradlew :example:shared:linkDebugFrameworkIosSimulatorArm64` |
+| 构建 Web 生产包 | `./gradlew :example:shared:wasmJsBrowserDistribution` |
+| 生成 iOS 应用工程（macOS 和 Xcode） | `xcodegen generate --spec example/ios/project.yml` |
 
-iOS 任务的产物是框架，不是独立应用。将框架链接到 Xcode 宿主应用，在 Swift 中导入 `YumeMarkdownSample`，再显示 [`MainKt.mainViewController()`](../example/shared/src/iosMain/kotlin/Main.kt) 返回的视图控制器。
+在 macOS 上安装 XcodeGen（`brew install xcodegen`），生成工程后打开 `example/ios/YumeMarkdownDemo.xcodeproj`。选择 `YumeMarkdownDemo` 方案和 arm64 iPhone 模拟器，点击运行。构建时会自动嵌入共享 Kotlin 框架。真机运行需选择签名团队，并设置唯一的应用标识符。
+
+通过 HTTP 服务打开 `example/shared/build/dist/wasmJs/productionExecutable/`，不要直接双击 HTML 文件。桌面 JAR 位于 `example/shared/build/compose/jars/`，在与打包环境相同的系统和架构上使用 `java -jar` 运行。
 
 ## 参与贡献
 
@@ -146,7 +154,7 @@ iOS 任务的产物是框架，不是独立应用。将框架链接到 Xcode 宿
 ./gradlew :compose:desktopTest :compose:testAndroidHostTest
 ```
 
-[验证工作流](../.github/workflows/verify.yml)检查库与示例应用，运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug` 和 `yumemarkdown-web`。独立的[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上已验证通过的同一提交上传至 Maven Central 待审核区。
+[验证工作流](../.github/workflows/verify.yml)还会运行演示用例、构建示例应用并检查 Maven 本地发布。运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug`、`yumemarkdown-web` 和 `yumemarkdown-desktop-linux`。独立的[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上已验证通过的同一提交上传至 Maven Central 待审核区。
 
 ## 许可证
 

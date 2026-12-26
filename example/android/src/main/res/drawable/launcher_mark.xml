@@ -1,0 +1,19 @@
+<!--
+ Copyright (c) 2026 YumeYuka
+ All rights reserved.
+
+ SPDX-License-Identifier: BSD-3-Clause-Clear
+-->
+
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,68V40H35L43,52L51,40H58V68H51V52L43,63L35,52V68Z" />
+    <path
+        android:fillColor="#72E8C4"
+        android:pathData="M68,40H75V56H82L71.5,68L61,56H68Z" />
+</vector>

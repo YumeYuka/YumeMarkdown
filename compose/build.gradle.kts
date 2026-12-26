@@ -5,7 +5,10 @@
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
-@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+@file:OptIn(
+    org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class,
+    org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class,
+)
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -21,6 +24,8 @@ compose.resources {
 
 kotlin {
     android { withHostTestBuilder {}.configure {} }
+    // Compose browser tests need webpack to bundle the Skiko runtime (CMP-4906).
+    wasmJs { binaries.executable() }
     applyDefaultHierarchyTemplate {
         common {
             group("skia") {

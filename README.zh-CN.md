@@ -20,7 +20,9 @@
 
 ## 示例应用
 
-在[示例应用](example/shared/src/commonMain/kotlin/Sample.kt)中编辑源码、切换主题，对比 GFM、CommonMark 和 HTML 的渲染效果。可以[在本地运行](docs/guide.zh-CN.md#运行示例应用)，也可以从[验证成功的工作流](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)下载 Android APK 和 Web 构建产物。
+在 Android、桌面、iOS 和 Web 上体验[七个可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。对比 GFM 和 CommonMark，查看 GitHub HTML，试用动画 SVG、图表和长文档滚动。
+
+[运行示例](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
 ## 模块
 

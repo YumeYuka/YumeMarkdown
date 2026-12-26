@@ -17,7 +17,7 @@ plugins {
 }
 
 kotlin {
-    android {}
+    android { withHostTestBuilder {}.configure {} }
     wasmJs {
         browser { commonWebpackConfig { outputFileName = "sample.js" } }
         binaries.executable()
@@ -34,6 +34,7 @@ kotlin {
             implementation(projects.material3)
             implementation(libs.compose.material3)
         }
+        commonTest.dependencies { implementation(kotlin("test")) }
         named("desktopMain") {
             dependencies { implementation(libs.coroutines.swing) }
         }
