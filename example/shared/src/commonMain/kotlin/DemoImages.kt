@@ -9,13 +9,15 @@ package moe.yumeyuka.markdown.sample
 
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
 import moe.yumeyuka.markdown.compose.NativeHtmlSlots
 import moe.yumeyuka.markdown.compose.NativeInlineSvg
 import moe.yumeyuka.markdown.sample.resources.Res
 import moe.yumeyuka.markdown.sample.resources.dark
 import moe.yumeyuka.markdown.sample.resources.light
 import moe.yumeyuka.markdown.sample.resources.profile
-import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.imageResource
 
 private const val assets = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/"
 
@@ -35,7 +37,16 @@ internal val demoSlots = NativeHtmlSlots(
             if (resource == null) {
                 Text(request.alt.orEmpty().ifBlank { "Image unavailable offline" }, modifier)
             } else {
-                Image(painterResource(resource), contentDescription = null, modifier = modifier)
+                val bitmap = imageResource(resource)
+                LaunchedEffect(request.url, bitmap) {
+                    request.onIntrinsicSize?.invoke(bitmap.width, bitmap.height)
+                }
+                Image(
+                    bitmap,
+                    contentDescription = null,
+                    modifier = modifier,
+                    contentScale = if (request.width != null && request.height != null) ContentScale.FillBounds else ContentScale.Fit,
+                )
             }
         }
     },

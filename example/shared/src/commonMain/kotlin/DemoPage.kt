@@ -22,6 +22,7 @@ internal enum class DemoPage(
     sourceContent: () -> String,
     val options: HtmlParseOptions = HtmlParseOptions(),
     val parser: DocumentParser = DocumentParser.Gfm,
+    val canEditTasks: Boolean = false,
 ) {
     Overview("Overview", ::overviewSource),
     Syntax("Syntax", ::syntaxSource, readmeOptions),
@@ -37,11 +38,13 @@ internal enum class DemoPage(
             pageUrl = "https://github.com/harbor-labs/tide-log/issues/42",
             viewerLogin = "mira-field",
         ),
+        canEditTasks = true,
     ),
     References(
         "References",
         ::referencesSource,
         HtmlParseOptions(pageUrl = "https://github.com/YumeYuka/YumeMarkdown/pull/16", viewerLogin = "YumeYuka"),
+        canEditTasks = true,
     ),
     Code("Code", ::codeSource),
     Languages("Languages", ::languagesSource),
@@ -54,22 +57,26 @@ internal enum class DemoPage(
     ;
 
     val source: String by lazy(sourceContent)
-}
 
-internal fun String.withTaskChecked(document: Document, position: Int, checked: Boolean): String {
-    val offset = document.taskMarkerOffsets[position]
-    return replaceRange(offset, offset + 1, if (checked) "x" else " ")
+    fun taskHandler(document: Document, source: String, editSource: (String) -> Unit): ((Int, Boolean) -> Unit)? {
+        // A source position identifies a task; only the host can grant permission to change it.
+        if (!canEditTasks || document.taskMarkerOffsets.isEmpty()) return null
+        return { position, checked ->
+            val offset = document.taskMarkerOffsets[position]
+            editSource(source.replaceRange(offset, offset + 1, if (checked) "x" else " "))
+        }
+    }
 }
 
 private fun overviewSource() = """
     # Writing on GitHub
 
-    Edit the source or check a task in the preview. Each tab keeps its own draft.[^draft]
+    Edit the source to change a document. Each tab keeps its own draft.[^draft]
 
     > [!TIP]
-    > Start with **Syntax** for text, lists, tables and alerts. Try **Discussion** for an issue with live checkboxes and color swatches.
+    > Document checkboxes are read-only. Try **Discussion** (issue) or **References** (pull request) to check tasks in the preview.
 
-    ## Try it here
+    ## Read-only checklist
 
     - [x] Compare **bold**, *italic* and ~~deleted~~ text.
     - [ ] Switch to dark mode and back.

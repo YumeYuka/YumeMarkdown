@@ -12,11 +12,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.MarkdownDefaults
 import moe.yumeyuka.markdown.compose.SyntaxHighlighting
 import moe.yumeyuka.markdown.core.Document
+import moe.yumeyuka.markdown.core.DocumentParser
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlNode
 import moe.yumeyuka.markdown.core.HtmlParseOptions
@@ -167,17 +169,42 @@ class DemoPageTest {
     }
 
     @Test
-    fun checkingAnIssueTaskEditsOnlyThatMarkerAndCanBeUndone() {
+    fun editableIssueAndPullRequestTasksOnlyChangeTheMatchingSourceMarker() {
+        val source = "```\n- [ ] not a task\n```\n\n- [x] Parent\n  - [ ] Child\n- [ ] Last"
+        for (page in listOf(DemoPage.Discussion, DemoPage.References)) {
+            var draft = source
+            val document = page.parser.parse(draft, page.options)
+            val tasks = document.elements().mapNotNull { it.semantic.task }
+            assertEquals(listOf(true, false, false), tasks.map { it.checked })
+            assertNotNull(page.taskHandler(document, draft) { draft = it })(tasks[1].position, true)
+            assertEquals(source.replace("[ ] Child", "[x] Child"), draft)
+            val preview = page.parser.parse(draft, page.options)
+            assertEquals(listOf(true, true, false), preview.elements().mapNotNull { it.semantic.task?.checked })
+            assertNotNull(page.taskHandler(preview, draft) { draft = it })(tasks[1].position, false)
+            assertEquals(source, draft)
+        }
+    }
+
+    @Test
+    fun documentPreviewsCannotChangeTasksEvenWhenTheSourceIsEditable() {
+        val source = "- [ ] First\n- [x] Second"
+        for (page in DemoPage.entries - setOf(DemoPage.Discussion, DemoPage.References)) {
+            val document = DocumentParser.Gfm.parse(source, page.options)
+            assertEquals(2, document.taskCount)
+            assertNull(page.taskHandler(document, source) { error("Unexpected edit") }, page.title)
+        }
+    }
+
+    @Test
+    fun rawHtmlAndUnmappedTasksCannotEditTheIssueDraft() {
         val page = DemoPage.Discussion
-        val source = "```\n- [ ] not a task\n```\n\n" + page.source
-        val document = page.parser.parse(source, page.options)
-        val tasks = document.elements().mapNotNull { it.semantic.task }
-        assertEquals(listOf(true, false, false), tasks.map { it.checked })
-        val edited = source.withTaskChecked(document, tasks[1].position, true)
-        assertEquals(source.replace("[ ] Test the new labels", "[x] Test the new labels"), edited)
-        val preview = page.parser.parse(edited, page.options)
-        assertEquals(listOf(true, true, false), preview.elements().mapNotNull { it.semantic.task?.checked })
-        assertEquals(source, edited.withTaskChecked(preview, tasks[1].position, false))
+        val input = """<input type="checkbox" class="task-list-item-checkbox" disabled>"""
+        for (parser in listOf(DocumentParser.Html, DocumentParser.CommonMark, DocumentParser.Gfm)) {
+            val source = "$input\n\n- [ ] Second"
+            val document = parser.parse(source, page.options)
+            assertTrue(document.taskCount > 0)
+            assertNull(page.taskHandler(document, source) { error("Unexpected edit") })
+        }
     }
 
     @Test

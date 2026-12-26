@@ -126,7 +126,7 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 
 The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Compose UI on all four platforms. Choose an [example](../example/shared/src/commonMain/kotlin/DemoPage.kt) from the tabs or the first menu on a phone.
 
-**Overview** indexes examples based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github). Check a task, follow a footnote or expand the code block.
+**Overview** indexes examples based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github). Inspect the read-only checklist, follow a footnote or expand the code block.
 
 - **Syntax** covers six heading levels, styling, quotes, line breaks, nested lists, tables, five alerts, anchors, footnotes, emoji shortcodes, comments and escapes.
 - **Images** shows relative paths, linked images and a `<picture>` that changes with the theme. Only the three bundled README images load; other images show alt text.
@@ -139,7 +139,7 @@ Controls:
 
 - Select **Source** to edit. Wide windows show a live preview beside the editor. On a phone, tap **Preview** to see your changes.
 - Switch between **GFM**, **CommonMark**, and **HTML** without changing the source. Each example keeps its own draft and parser selection. **Reset** restores only the current example.
-- Switch between GitHub light and dark mode. Check or uncheck tasks in **Discussion** or another GFM preview to update `[ ]` and `[x]` in the source. Changes stay in the local draft and are never sent to GitHub.
+- Only **Discussion** (an editable issue) and **References** (an editable pull request) let you toggle GFM tasks in the preview, updating `[ ]` and `[x]` in the local draft. Document and README previews, raw HTML and unmapped tasks are read-only. You can edit the source of any example. Nothing is sent to GitHub.
 
 Building from source requires JDK 21 and Android SDK Platform 37.2. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties` at the repository root. JS and Wasm tasks also require Node.js 24 and npm. Run commands from the YumeMarkdown root; on Windows use `gradlew.bat` instead of `./gradlew`.
 

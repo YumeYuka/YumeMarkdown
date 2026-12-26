@@ -337,9 +337,10 @@ internal fun NativeHtmlTask(
     val task = element.semantic.task ?: return
     val callback = context.actions.onTaskChanged
     val enabled = callback != null
-    val fill = context.style.palette.link
-    val background = context.style.palette.background
-    val border = context.style.palette.border
+    val palette = context.style.palette
+    val fill = if (enabled) palette.link else palette.textSecondary
+    val background = if (enabled) palette.background else palette.codeBackground
+    val border = if (enabled) palette.textSecondary else palette.border
     var canvasSize by remember(element.key) { mutableStateOf(IntSize.Zero) }
     val checkboxSize = context.cssTypography.emSpacing(context.textStyle.fontSize, 0.8125f)
     Canvas(

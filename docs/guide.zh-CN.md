@@ -126,7 +126,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 [演示工作台](../example/shared/src/commonMain/kotlin/Sample.kt)在四个平台上共用一套 Compose 界面。通过标签栏或手机上的第一个菜单选择[示例](../example/shared/src/commonMain/kotlin/DemoPage.kt)。
 
-**Overview** 是[GitHub 写作指南](https://docs.github.com/zh/get-started/writing-on-github)的示例目录，可直接勾选任务、跟随脚注、展开代码块。
+**Overview** 是[GitHub 写作指南](https://docs.github.com/zh/get-started/writing-on-github)的示例目录，可查看只读任务清单、跟随脚注、展开代码块。
 
 - **Syntax**：六级标题、文本样式、引用与换行、嵌套列表、表格、五类提示、锚点、脚注、表情短码、注释和转义。
 - **Images**：相对路径、图片链接和随明暗主题切换的 `<picture>`。示例只从包内加载三张 README 图片，其他图片显示替代文本。
@@ -139,7 +139,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 - 点击 **Source** 编辑源码。宽窗口在右侧实时预览，手机上点击 **Preview** 查看结果。
 - 切换 **GFM**、**CommonMark** 和 **HTML** 不会更改源码。各示例分别保留草稿和解析模式，**Reset** 只重置当前示例。
-- 示例使用 GitHub 明暗主题。在 **Discussion** 等 GFM 预览中勾选或取消勾选任务，源码中的 `[ ]` 和 `[x]` 会同步更新。修改只保存在本地草稿中，不会提交到 GitHub。
+- 只有 **Discussion**（有编辑权限的议题）和 **References**（有编辑权限的拉取请求）允许在 GFM 预览中勾选任务，同步修改本地草稿的 `[ ]` 和 `[x]`。普通文档、README、原始 HTML 和无法对应到源码的任务只读。所有示例都能直接编辑源码，不会提交到 GitHub。
 
 从源码构建需要 JDK 21 和 Android SDK Platform 37.2。通过 `ANDROID_HOME` 或仓库根目录 `local.properties` 中的 `sdk.dir` 指定 SDK 路径。JS 和 Wasm 任务还需要 Node.js 24 与 npm。请在 YumeMarkdown 根目录运行以下命令；Windows 上用 `gradlew.bat` 替代 `./gradlew`。
 

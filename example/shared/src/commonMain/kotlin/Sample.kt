@@ -211,15 +211,12 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                             is MarkdownState.Ready -> {
                                 val document = state.document
                                 val actions = MarkdownDefaults.actions()
+                                val onTaskChanged = page.taskHandler(document, source, editSource)
                                 LazyMarkdown(
                                     document = document,
                                     style = style,
                                     slots = demoSlots,
-                                    actions = if (document.taskMarkerOffsets.isEmpty()) actions else actions.copy(
-                                        onTaskChanged = { position, checked ->
-                                            editSource(source.withTaskChecked(document, position, checked))
-                                        },
-                                    ),
+                                    actions = if (onTaskChanged == null) actions else actions.copy(onTaskChanged = onTaskChanged),
                                     modifier = Modifier.widthIn(max = 920.dp),
                                     listState = listState,
                                     contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),

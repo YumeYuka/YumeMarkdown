@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -236,7 +236,11 @@ internal fun NativeHtmlImageParagraph(
                                     availableWidth = availableWidth,
                                 )
                             val imageModifier =
-                                Modifier.width(box.width)
+                                // Until decoding finishes, reserve a minimum without squeezing alt text into it.
+                                Modifier.widthIn(
+                                    min = box.width,
+                                    max = if (intrinsic == null && widthAttribute == null) availableWidth else box.width,
+                                )
                                     .then(
                                         when {
                                             box.height != null -> Modifier.height(box.height)
