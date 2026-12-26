@@ -107,7 +107,7 @@ internal fun referencesSource() = """
 
     ## Permalinks and attachments
 
-    [A range of source lines](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/core/src/commonMain/kotlin/DocumentParser.kt#L10-L19) · [One Markdown line](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/README.md?plain=1#L5) · [Attached screenshot](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/profile.png)
+    [A range of source lines](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/core/src/commonMain/kotlin/DocumentParser.kt#L10-L19) · [One Markdown line](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/README.md?plain=1#L5) · [Attached screenshot](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/light.png)
 
     ## Automatic links
 

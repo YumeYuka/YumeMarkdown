@@ -148,7 +148,7 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
     // Only persist edits. In particular, don't put the generated long document in saved state.
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
-    var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead && page != DemoPage.Profile) }
+    var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead) }
     val showSource = if (wide) split else showEditor
     val source = draft ?: page.source
     val listState = rememberLazyListState()
@@ -212,16 +212,14 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                                 val document = state.document
                                 val actions = MarkdownDefaults.actions()
                                 val onTaskChanged = page.taskHandler(document, source, editSource)
-                                val padding = if (wide) 24.dp else 16.dp
-                                val maxWidth = if (page == DemoPage.Profile) 640.dp + padding * 2 else 920.dp
                                 LazyMarkdown(
                                     document = document,
                                     style = style,
                                     slots = demoSlots,
                                     actions = if (onTaskChanged == null) actions else actions.copy(onTaskChanged = onTaskChanged),
-                                    modifier = Modifier.widthIn(max = maxWidth),
+                                    modifier = Modifier.widthIn(max = 920.dp),
                                     listState = listState,
-                                    contentPadding = PaddingValues(padding),
+                                    contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
                                 )
                             }
                         }

@@ -10,8 +10,6 @@ package moe.yumeyuka.markdown.sample
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.layout.ContentScale
 import moe.yumeyuka.markdown.compose.NativeHtmlSlots
 import moe.yumeyuka.markdown.compose.NativeInlineSvg
@@ -23,9 +21,7 @@ import moe.yumeyuka.markdown.sample.resources.storm
 import moe.yumeyuka.markdown.sample.resources.wave
 import org.jetbrains.compose.resources.imageResource
 
-private const val repoAssets = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/"
-private const val assets = "${repoAssets}hokusai/"
-internal const val profileCardUrl = "${repoAssets}profile-card.svg"
+private const val assets = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/hokusai/"
 
 internal fun bundledImage(url: String) = when (url) {
     "${assets}red_fuji.jpg" -> Res.drawable.red_fuji
@@ -40,11 +36,6 @@ internal val demoSlots = NativeHtmlSlots(
     image = { request, modifier ->
         if (request.svg != null) {
             NativeInlineSvg(request, modifier)
-        } else if (request.url == profileCardUrl) {
-            val card by produceState<String?>(null) {
-                value = Res.readBytes("files/profile-card.svg").decodeToString()
-            }
-            card?.let { NativeInlineSvg(request.copy(svg = it), modifier) }
         } else {
             val resource = bundledImage(request.url)
             if (resource == null) {

@@ -11,14 +11,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.use
 import kotlin.test.Test
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.yumeyuka.markdown.compose.Markdown
-import moe.yumeyuka.markdown.core.sanitizeSvgDocument
-import moe.yumeyuka.markdown.sample.resources.Res
 import org.jetbrains.skia.Bitmap
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -35,28 +32,8 @@ class DemoImagesTest {
     }
 
     @Test
-    fun githubCardRevealsLanguagesAndStaggeredStatsWithoutLosingTheAvatar() {
-        val svg = runBlocking { Res.readBytes("files/profile-card.svg").decodeToString() }
-        val timeline = assertNotNull(assertNotNull(sanitizeSvgDocument(svg)).timeline)
-        // The language clip opens first; the stat icons fade in after a delay.
-        assertTrue(timeline.durationMillis > 600)
-        fun hasColor(bitmap: Bitmap, xs: IntRange, ys: IntRange, color: Int) =
-            ys.any { y -> xs.any { x -> bitmap.getColor(x, y) == color } }
-        fun avatarVisible(bitmap: Bitmap) =
-            (42..102).any { x -> (45..95).any { y -> (bitmap.getColor(x, y) and 0xff0000) > 0xb00000 } }
-        assertRendered(timeline.markupAt(0), 640, 358) { bitmap ->
-            avatarVisible(bitmap) && !hasColor(bitmap, 40..210, 222..260, 0xffb197ff.toInt()) &&
-                !hasColor(bitmap, 76..104, 129..166, 0xff5cdbdc.toInt())
-        }
-        assertRendered("![Profile]($profileCardUrl)", 640, 358) { bitmap ->
-            avatarVisible(bitmap) && hasColor(bitmap, 40..210, 222..260, 0xffb197ff.toInt()) &&
-                hasColor(bitmap, 76..104, 129..166, 0xff5cdbdc.toInt())
-        }
-    }
-
-    @Test
     fun missingImageAltTextIsNotWrappedIntoAPlaceholderColumn() {
-        assertRendered("![Contribution calendar](https://example.org/missing.png)", 260, 180) { bitmap ->
+        assertRendered("![Markdown preview](https://example.org/missing.png)", 260, 180) { bitmap ->
             (0 until 50).any { y -> (80 until 250).any { x -> bitmap.getColor(x, y) != 0 } }
         }
     }

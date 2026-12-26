@@ -47,7 +47,6 @@ val demoImages = tasks.register<Sync>("prepareDemoImages") {
         include("*.jpg")
         into("drawable")
     }
-    from(rootProject.file("assets/profile-card.svg")) { into("files") }
     into(layout.buildDirectory.dir("demoImages"))
 }
 

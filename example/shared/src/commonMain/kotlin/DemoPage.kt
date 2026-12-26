@@ -66,7 +66,6 @@ internal enum class DemoPage(
     Languages("Languages", ::languagesSource),
     Math("Math", ::mathSource),
     Diagrams("Diagrams", ::diagramsSource),
-    Profile("Profile", ::profileSource),
     Svg("SVG", ::svgSource),
     Html("HTML", ::htmlSource, parser = DocumentParser.Html),
     LongRead("Long read", ::longReadSource),
@@ -108,7 +107,7 @@ private fun overviewSource() = """
     | **References** | Compare PR, issue and discussion states |
     | **Code** and **Languages** | Copy a block or change its language |
     | **Math** and **Diagrams** | Edit a formula or a Mermaid chart |
-    | **Profile** and **SVG** | Explore a contribution calendar and animate a boat below Mount Fuji |
+    | **SVG** | Animate a boat below Mount Fuji |
     | **HTML** and **Long read** | Expand a section or follow a table of contents |
 
     <details open>
