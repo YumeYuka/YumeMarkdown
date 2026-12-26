@@ -49,12 +49,17 @@ object SyntaxHighlighting : MarkdownExtension {
         language: String,
         style: HtmlStyles,
     ): List<AnnotatedString.Range<SpanStyle>>? {
-        val profile = profiles[language.trim().lowercase()] ?: return null
+        val alias = language.trim().lowercase()
+        val profile = profiles[alias]
+        if (profile == null && alias !in markdownAliases) return null
         // Compose measures each style run separately. Never amplify a large paste into millions of runs.
         if (source.length > 64 * 1024) return emptyList()
-        return FenceLexer(source, profile, style).highlight()
+        return if (profile == null) MarkdownFenceLexer(source, style, MAX_SPANS).highlight()
+        else FenceLexer(source, profile, style).highlight()
     }
 }
+
+private val markdownAliases = setOf("markdown", "md", "gfm", "mdown", "mkd", "mkdn", "mkdown", "mdwn")
 
 private const val COMMENT = "pl-c"
 private const val KEYWORD = "pl-k"

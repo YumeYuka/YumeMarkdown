@@ -80,6 +80,51 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun readmeFileLinksAndImagesUseTheSameGitRevision() {
+        val repo = "https://github.com/acme/atlas"
+        val options = HtmlParseOptions(repositoryRootUrl = repo, ref = "release/v2", readme = true)
+        val source = """
+            [Guide][guide] · [License](/LICENSE) · [Here](#title) · [External](https://example.org/)
+
+            [guide]: ./docs/guide.md?plain=1#setup
+
+            ![Logo](/media/logo.svg)
+        """.trimIndent()
+        val nodes = MarkdownParser.parse(source, options).elements()
+        assertEquals(
+            listOf("$repo/blob/release/v2/docs/guide.md?plain=1#setup", "$repo/blob/release/v2/LICENSE",
+                "#title", "https://example.org/"),
+            nodes.filter { it.tag == "a" }.map { it.attr("href") },
+        )
+        assertEquals("https://raw.githubusercontent.com/acme/atlas/release/v2/media/logo.svg",
+            nodes.single { it.tag == "img" }.attr("src"))
+        val nested = options.copy(pageUrl = "$repo/blob/release/v2/docs/en/README.md")
+        val links = MarkdownParser.parse(
+            "[Start](../intro.md) [Root](/LICENSE) [Sibling](./local.md) [Outside](../../../other)",
+            nested,
+        ).elements().filter { it.tag == "a" }
+        assertEquals(
+            listOf("$repo/blob/release/v2/docs/intro.md", "$repo/blob/release/v2/LICENSE",
+                "$repo/blob/release/v2/docs/en/local.md", null),
+            links.map { it.attr("href") },
+        )
+    }
+
+    @Test
+    fun onlyLocalGithubReadmesRewritePathsAndDefaultToHead() {
+        val repo = "https://github.com/acme/atlas"
+        val options = HtmlParseOptions(repositoryRootUrl = repo, readme = true)
+        val markdown = "[Read](guide.md)"
+        fun Document.href() = elements().single { it.tag == "a" }.attr("href")
+        assertEquals("$repo/blob/HEAD/guide.md", MarkdownParser.parse(markdown, options).href())
+        assertEquals("$repo/guide.md", MarkdownParser.parse(markdown, options, MarkdownFlavor.COMMONMARK).href())
+        assertEquals("$repo/guide.md", GithubHtmlParser.parse("<a href='guide.md'>Read</a>", options).href())
+        assertEquals("https://example.org/acme/atlas/guide.md",
+            MarkdownParser.parse(markdown, options.copy(repositoryRootUrl = "https://example.org/acme/atlas")).href())
+        assertNull(MarkdownParser.parse("[Escape](/%2e%2e/wrong)", options).href())
+    }
+
+    @Test
     fun angleBracketEmailAutolinksDoNotBecomeRawHtml() {
         for (flavor in MarkdownFlavor.entries) {
             val document = MarkdownParser.parse("Contact <local@example.org>.", flavor = flavor)

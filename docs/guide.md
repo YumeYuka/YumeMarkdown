@@ -39,7 +39,7 @@ fun parseComment(source: String) = MarkdownParser.parse(
 ```
 
 - Issue, pull request, and discussion URLs enable comment-style line breaks, repository references, and inline color previews.
-- If you only know the repository URL, set `repositoryRootUrl`. Set `readme = true` for a README to keep repository references as plain text.
+- For a GitHub README, set `repositoryRootUrl` and `readme = true`. Local GFM resolves `./docs/guide.md` and `/LICENSE` against the repository revision (`ref`, default `HEAD`). For nested READMEs, also supply the file’s `pageUrl` and its matching `ref`. Issue numbers remain plain text. Server HTML keeps its original site-relative link semantics.
 - `MarkdownParser.parse` is synchronous. For large documents, parse off the UI thread where the target supports it, or use `rememberMarkdownDocument` in Compose to handle `MarkdownState.Loading`, `Ready`, and `Failed` yourself.
 
 ## Put a document in an existing lazy list
@@ -117,14 +117,18 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 
 | Content | Coverage |
 | --- | --- |
-| Syntax highlighting | Preserves GitHub’s `pl-*` classes in HTML. Built-in highlighting covers Kotlin, Java, JS/TS, Python, C/C++, SQL, Diff, and more. Unknown languages and blocks that exceed the highlighting limits display as plain code. |
+| Syntax highlighting | Preserves GitHub’s `pl-*` classes in HTML. Built-in highlighting covers Markdown (`markdown`, `md`, `gfm`), Kotlin, Java, JS/TS, Python, C/C++, SQL, Diff, and more. Unknown languages and blocks that exceed the highlighting limits display as plain code. |
 | Math | Inline and display math, including `math` fences. Supports fractions, roots, sums, matrices, and more. Each expression is limited to 1,024 characters. |
 | Mermaid | Flowcharts and basic sequence diagrams. Flowcharts support up to 32 nodes and 48 edges. Unsupported diagrams display as source. |
 | SVG | Static graphics and a subset of CSS keyframe and SMIL animations. Text uses system fonts. Embedded web fonts, complex `foreignObject` layouts, and the full browser CSS cascade are not supported. |
 
 ## Run the example app
 
-The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Compose UI on all four platforms. Choose an [example](../example/shared/src/commonMain/kotlin/DemoPage.kt) from the tabs or the first menu on a phone: overview, discussion, code, diagrams, SVG, HTML, or a long document.
+The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Compose UI on all four platforms. Choose an [example](../example/shared/src/commonMain/kotlin/DemoPage.kt) from the tabs or the first menu on a phone.
+
+- **Syntax** demonstrates nested formatting, tasks, tables, all five GitHub alerts, duplicate headings, folded sections, and footnotes. Try jumping to the second example or opening a note by its custom anchor.
+- **Profile** draws a contribution calendar and activity cards from [editable SVG](../example/shared/src/commonMain/kotlin/ProfileArt.kt). The data is generated locally, not fetched from a GitHub account. **SVG** shows a radar animation.
+- **Code** includes a Markdown fence with a nested JSON example. **Overview**, **Discussion**, **Diagrams**, **HTML**, and **Long read** show how the same renderer handles different documents.
 
 - Select **Source** to edit. Wide windows show a live preview beside the editor. On a phone, tap **Preview** to see your changes.
 - Switch between **GFM**, **CommonMark**, and **HTML** without changing the source. Each example keeps its own draft and parser selection. **Reset** restores only the current example.

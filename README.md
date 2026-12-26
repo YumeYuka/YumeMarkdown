@@ -20,7 +20,7 @@ The parser also runs on Kotlin/JS without Compose. It parses and sanitizes docum
 
 ## Demo
 
-Explore [seven editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) on Android, desktop, iOS, or the web. Compare GFM and CommonMark, inspect GitHub HTML, or try animated SVG, diagrams, and a long scrolling document.
+Explore [nine editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) on Android, desktop, iOS, or the web. Open **Syntax** to compare GFM and CommonMark side by side with the source. Try **Profile** for a [contribution calendar and activity cards](example/shared/src/commonMain/kotlin/ProfileArt.kt) drawn from inline SVG, or **SVG** for an animated radar scan.
 
 [Run the playground](docs/guide.md#run-the-example-app) · [Download demo builds](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
@@ -93,6 +93,8 @@ See the [guide](docs/guide.md) for GitHub page context, embedding blocks in a `L
   <a href="assets/light.png"><img src="assets/light.png" width="49%" alt="GitHub light theme with an alert, tasks, a table, and Kotlin code"></a>
   <a href="assets/dark.png"><img src="assets/dark.png" width="49%" alt="The same document in the GitHub dark theme"></a>
 </p>
+
+<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="Offline SVG demo showing a year of sample contributions and a weekly activity chart"></a>
 
 ## License
 

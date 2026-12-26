@@ -35,28 +35,33 @@ internal fun decodeHtmlAnchor(raw: String): String {
     }
 }
 
-internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
+internal class HtmlUrlResolver(options: HtmlParseOptions, gfm: Boolean = false) {
     private val repository = parseHttps(options.repositoryRootUrl)
     private val page = parseHttps(options.pageUrl)
     private val linkBase = page?.let(::directoryAwareBase) ?: repository?.let(::directoryBase)
-    private val mediaBase =
-        if (
-            options.readme &&
-                repository?.host.equals("github.com", true) &&
-                (page == null || page.toString().trimEnd('/') == repository.toString().trimEnd('/'))
-        ) {
-            val parts = repository?.rawPath.orEmpty().trim('/').split('/')
-            if (parts.size == 2 && parts.all(String::isNotBlank)) {
-                val ref = options.ref?.takeIf(String::isNotBlank) ?: "HEAD"
-                HtmlUri(
-                    "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${encodedRefPath(ref)}/",
-                )
-            } else linkBase
-        } else linkBase
+    private val readmeRoot = repository?.takeIf {
+        options.readme && it.host.equals("github.com", true) && (it.port == -1 || it.port == 443)
+    }?.rawPath?.trim('/')?.takeIf { it.matches(GithubRepositoryPath) }
+    private val atRoot = readmeRoot != null &&
+        (page == null || page.toString().trimEnd('/') == repository.toString().trimEnd('/'))
+    private val ref = if (readmeRoot != null) encodedRefPath(options.ref?.takeIf(String::isNotBlank) ?: "HEAD") else null
+    private val mediaBase = if (readmeRoot != null && atRoot) {
+        HtmlUri("https://raw.githubusercontent.com/$readmeRoot/$ref/")
+    } else linkBase
+    // GitHub rewrites file paths in Markdown, but links in server HTML already target the site.
+    private val files = if (gfm && readmeRoot != null) {
+        val root = HtmlUri("https://github.com/$readmeRoot/blob/$ref/")
+        when {
+            atRoot -> ReadmeFiles(root, root)
+            page != null && page.host.equals("github.com", true) && (page.port == -1 || page.port == 443) &&
+                page.rawPath.orEmpty().startsWith(root.rawPath.orEmpty()) -> ReadmeFiles(root, page)
+            else -> null
+        }
+    } else null
 
     fun link(raw: String, allowMailto: Boolean = false): String? =
         raw.trim().takeIf { allowMailto && isSafeHtmlMailto(it) }
-            ?: resolve(raw, linkBase, allowAnchor = true)
+            ?: resolve(raw, linkBase, allowAnchor = true, files = files)
 
     fun media(
         raw: String,
@@ -64,15 +69,20 @@ internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
         trimBoundaryWhitespace: Boolean = true,
     ): String? {
         // GitHub can return either a repository-root path or an already expanded site URL.
-        val rootRelative = mediaBase != linkBase && raw.startsWith('/') && !raw.startsWith("//")
+        val rootRelative = (mediaBase != linkBase || files != null) && raw.startsWith('/') && !raw.startsWith("//")
         val siteRelative = rootRelative && GithubSiteImagePath.containsMatchIn(raw)
         val resolved =
             resolve(
-                if (rootRelative && !siteRelative) raw.drop(1) else raw,
+                if (rootRelative && !siteRelative && files == null) raw.drop(1) else raw,
                 if (siteRelative) linkBase else mediaBase,
                 allowAnchor = false,
                 trimBoundaryWhitespace = trimBoundaryWhitespace,
+                files = if (siteRelative) null else files,
             ) ?: return null
+        if (files != null && resolved.startsWith(files.root.toString())) {
+            val rawFile = resolved.replaceRange(0, files.root.toString().length, "https://raw.githubusercontent.com/$readmeRoot/$ref/")
+            return if (image) unescapeRawImage(rawFile) else rawFile
+        }
         val uri = HtmlUri(resolved)
         val rawUrl =
             if (uri.host.equals("github.com", true) && "/blob/" in uri.rawPath.orEmpty()) {
@@ -182,11 +192,26 @@ fun isSafeHtmlMailto(value: String): Boolean = runCatching {
 }
     .getOrDefault(false)
 
+private val GithubRepositoryPath = Regex("[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
+
+private class ReadmeFiles(val root: HtmlUri, val page: HtmlUri) {
+    fun resolve(input: HtmlUri): HtmlUri? {
+        val target = if (input.rawPath.orEmpty().startsWith('/')) {
+            root.resolve(HtmlUri(".$input"))
+        } else page.resolve(input)
+        // Do not let relative references climb out of the current repository revision.
+        if (!target.rawPath.orEmpty().startsWith(root.rawPath.orEmpty())) return null
+        if ("/../" in target.path.orEmpty() || target.path.orEmpty().endsWith("/..")) return null
+        return target
+    }
+}
+
 private fun resolve(
     raw: String,
     base: HtmlUri?,
     allowAnchor: Boolean,
     trimBoundaryWhitespace: Boolean = true,
+    files: ReadmeFiles? = null,
 ): String? = runCatching {
     val value = if (trimBoundaryWhitespace) raw.trim() else escapedSrcsetWhitespace(raw)
     if (value.isEmpty() || value.any { it.code < 0x20 || it.code == 0x7f } || '\\' in value) {
@@ -197,6 +222,8 @@ private fun resolve(
     val target =
         when {
             input.isAbsolute -> input
+            files != null && input.rawAuthority == null && !input.rawPath.isNullOrEmpty() ->
+                files.resolve(input) ?: return@runCatching null
             base == null -> return@runCatching null
             input.rawAuthority == null && input.rawPath.isNullOrEmpty() && input.rawQuery != null ->
                 HtmlUri(

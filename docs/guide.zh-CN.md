@@ -39,7 +39,7 @@ fun parseComment(source: String) = MarkdownParser.parse(
 ```
 
 - Issue、Pull Request 和 Discussion 页面的 URL 会启用评论换行、仓库引用和行内颜色预览。
-- 如果只知道仓库地址，请设置 `repositoryRootUrl`。渲染 README 时设置 `readme = true`，可将仓库引用保留为纯文本。
+- 对于 GitHub README，请设置 `repositoryRootUrl` 和 `readme = true`。本地 GFM 会根据 `ref`（默认 `HEAD`）解析 `./docs/guide.md`、`/LICENSE` 等路径。对于子目录中的 README，还需传入文件的 `pageUrl` 和对应的 `ref`。Issue 编号保留为纯文本，服务端 HTML 中的站点相对链接不变。
 - `MarkdownParser.parse` 是同步调用。处理长文档时，在目标平台支持的情况下将解析放到后台线程，或在 Compose 中用 `rememberMarkdownDocument` 自行处理 `MarkdownState.Loading`、`Ready` 和 `Failed` 状态。
 
 ## 把正文插入已有懒列表
@@ -117,14 +117,18 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 | 内容 | 支持范围 |
 | --- | --- |
-| 代码高亮 | 保留 GitHub HTML 中的 `pl-*` 类。内置 Kotlin、Java、JS/TS、Python、C/C++、SQL、Diff 等语言的高亮。遇到未知语言或超出高亮限制时，以纯文本代码显示。 |
+| 代码高亮 | 保留 GitHub HTML 中的 `pl-*` 类。内置 Markdown（`markdown`、`md`、`gfm`）、Kotlin、Java、JS/TS、Python、C/C++、SQL、Diff 等语言的高亮。遇到未知语言或超出高亮限制时，以纯文本代码显示。 |
 | 数学公式 | 支持行内公式、独立公式和 `math` 代码块，可排版分数、根式、求和和矩阵等。每个表达式最多 1,024 个字符。 |
 | Mermaid | 支持流程图和基础时序图。流程图最多 32 个节点、48 条连线；不支持的图表显示为源码。 |
 | SVG | 支持静态图形及部分 CSS 关键帧和 SMIL 动画。文本使用系统字体；不支持嵌入的网页字体、复杂的 `foreignObject` 布局或完整的浏览器 CSS 级联。 |
 
 ## 运行示例应用
 
-[演示工作台](../example/shared/src/commonMain/kotlin/Sample.kt)在四个平台上共用一套 Compose 界面。通过标签栏或手机上的第一个菜单选择[示例](../example/shared/src/commonMain/kotlin/DemoPage.kt)：概览、讨论、代码、图表、SVG、HTML 或长文档。
+[演示工作台](../example/shared/src/commonMain/kotlin/Sample.kt)在四个平台上共用一套 Compose 界面。通过标签栏或手机上的第一个菜单选择[示例](../example/shared/src/commonMain/kotlin/DemoPage.kt)。
+
+- **Syntax** 演示嵌套格式、任务列表、表格、GitHub 五类提示框、重复标题、折叠块和脚注。可尝试跳转到第二个同名标题，或通过自定义锚点展开笔记。
+- **Profile** 用[可编辑的 SVG](../example/shared/src/commonMain/kotlin/ProfileArt.kt) 绘制个人贡献日历和活动卡片。数据在本地生成，不读取真实 GitHub 账户。**SVG** 演示雷达扫描动画。
+- **Code** 展示 Markdown 围栏内嵌的 JSON 示例。**Overview**、**Discussion**、**Diagrams**、**HTML** 和 **Long read** 展示同一渲染器处理不同文档的效果。
 
 - 点击 **Source** 编辑源码。宽窗口在右侧实时预览，手机上点击 **Preview** 查看结果。
 - 切换 **GFM**、**CommonMark** 和 **HTML** 不会更改源码。各示例分别保留草稿和解析模式，**Reset** 只重置当前示例。

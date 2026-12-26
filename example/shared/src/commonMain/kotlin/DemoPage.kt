@@ -17,6 +17,16 @@ internal enum class DemoPage(
     val parser: DocumentParser = DocumentParser.Gfm,
 ) {
     Overview("Overview", ::overviewSource),
+    Syntax(
+        "Syntax",
+        ::syntaxSource,
+        options = HtmlParseOptions(
+            repositoryRootUrl = "https://github.com/YumeYuka/YumeMarkdown",
+            ref = "main",
+            readme = true,
+        ),
+    ),
+    Profile("Profile", ::profileSource),
     Discussion(
         "Discussion",
         ::discussionSource,
@@ -64,6 +74,104 @@ private fun overviewSource() = """
     <details><summary>What to write in a handoff</summary><p>Include the last confirmed reading, any gaps, and the next planned check.</p></details>
 
     [^datum]: Heights are measured from each station's marked zero, not from the deck.
+""".trimIndent()
+
+private fun syntaxSource() = """
+    # GitHub Markdown
+
+    [Text](#text) · [Lists](#lists) · [Tables](#tables) · [Alerts](#alerts) · [Links](#links) · [Notes](#notes)
+
+    ## Text
+
+    **Bold**, *italic*, **bold with _emphasis_**, ***both***, ~~removed~~ and <ins>inserted</ins>.
+
+    Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to link `inline code`.
+
+    H<sub>2</sub>O · x<sup>2</sup> · ${'$'}\sqrt{a^2 + b^2}${'$'}
+
+    Use \*literal stars\* or double backticks for `` `code` ``.\
+    This line starts after a hard break.
+
+    > A quoted observation can include **Markdown**.
+    >
+    > > A reply can include another quote.
+
+    ## Lists
+
+    3. Review the change
+       - [x] Check the preview
+       - [ ] Verify the output
+         - Light and dark themes
+         - Narrow screens
+    4. Publish the notes
+
+    ## Tables
+
+    | Field | Unit | Value |
+    | :---- | :--: | ----: |
+    | **Level** | cm | 84 |
+    | High \| low | cm | 93 |
+    | `delta` | cm | ~~5~~ 4 |
+
+    ---
+
+    ## Alerts
+
+    > [!NOTE]
+    > Context for the reader.
+
+    > [!TIP]
+    > Switch to CommonMark to compare the same document.
+
+    > [!IMPORTANT]
+    > Keep the original **units** with each sample.
+
+    > [!WARNING]
+    > A missing measurement is not zero.
+
+    > [!CAUTION]
+    > Overwriting the original file discards its history.
+
+    ## Links
+
+    [Jump to the second example](#example-1) · [Open a folded note](#field-note)
+
+    [Usage guide][guide] · [License](/LICENSE) · <https://github.com/YumeYuka/YumeMarkdown>
+
+    [guide]: ./docs/guide.md "YumeMarkdown usage guide"
+
+    ### Example
+
+    Headings automatically become anchors. This one is `#example`.
+
+    ### Example
+
+    Duplicate headings get a suffix: `#example-1`.
+
+    ## Notes
+
+    A reading needs a reference point.[^station] The same note can be cited again.[^station]
+
+    <details>
+    <summary>Open the station notebook</summary>
+
+    <a name="field-note"></a>
+    **Station A** — readings start at the marked zero.
+
+    - Confirm the reference point.
+    - Record the time.
+
+    </details>
+
+    Shortcodes: `:copyright:` renders as :copyright: in GFM.
+
+    <!-- This comment should not appear in the preview. -->
+
+    [Back to the top](#github-markdown)
+
+    [^station]: Use the same reference for every measurement.
+
+        A second paragraph can contain *emphasis* and `code`.
 """.trimIndent()
 
 private fun discussionSource() = """
@@ -118,6 +226,21 @@ private fun codeSource() = """
     ```
 
     The report uses a human-readable label; the CSV uses an empty cell so downstream tools can still identify missing data.
+
+    ## Document the behavior
+
+    ````markdown
+    ### Before publishing
+
+    - [x] Keep **zero** and *missing* distinct.
+    - [ ] Replace ~~unknown~~ with `No reading`.
+
+    > See the [field guide](./docs/guide.md).
+
+    ```json
+    { "levelCm": null }
+    ```
+    ````
 """.trimIndent()
 
 private fun diagramsSource() = """

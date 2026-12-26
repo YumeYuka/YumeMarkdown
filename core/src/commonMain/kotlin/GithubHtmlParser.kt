@@ -36,7 +36,7 @@ object GithubHtmlParser {
         if (html.exceedsUtf8Limit(options.maxHtmlBytes)) {
             throw HtmlParseException("HTML 超过允许的字节数")
         }
-        return ParseSession(options).parse(html, gfm)
+        return ParseSession(options, gfm).parse(html)
     }
 }
 
@@ -64,7 +64,7 @@ internal fun String.exceedsUtf8Limit(limit: Int): Boolean {
     return false
 }
 
-private class ParseSession(private val options: HtmlParseOptions) {
+private class ParseSession(private val options: HtmlParseOptions, private val gfm: Boolean) {
     private val diagnostics = mutableListOf<HtmlDiagnostic>()
     private val anchors = linkedMapOf<String, HtmlAnchor>()
     // Ksoup Node compares and hashes by identity, independently of DOM mutations.
@@ -72,13 +72,13 @@ private class ParseSession(private val options: HtmlParseOptions) {
     private val specialSources = HashMap<Element, SpecialSource>()
     private val imageCandidates = HashMap<Element, List<HtmlMediaCandidate>>()
     private val imageLinks = HashMap<Element, String>()
-    private val urls = HtmlUrlResolver(options)
+    private val urls = HtmlUrlResolver(options, gfm)
     private val ancestorStack = ArrayList<String>()
     private var taskCount = 0
     private var hasRemoteImages = false
     private var remainingNodes = options.maxNodes
 
-    fun parse(html: String, gfm: Boolean): Document {
+    fun parse(html: String): Document {
         val document = parseBody(html)
         document.outputSettings().prettyPrint(false)
         val body = document.body()
@@ -697,9 +697,11 @@ internal fun isSafeSvgPresentationValue(value: String): Boolean =
 
 internal fun isSafeSvgDataImage(value: String): Boolean = isSafeSvgEmbeddedImage(value)
 
+private const val MaxPresentationLength = 4096
+
 private fun isSafePresentationValue(value: String): Boolean =
     value.isNotBlank() &&
-        value.length <= 4096 &&
+        value.length <= MaxPresentationLength &&
         value.none { it.code < 0x20 || it in "\\<>{}@" } &&
         !UnsafePresentationSyntax.containsMatchIn(value)
 
@@ -723,6 +725,14 @@ internal fun sanitizeSvgAttributes(element: Element) {
                 !allowed || name.startsWith("on") -> false
                 name == "xmlns" -> value == "http://www.w3.org/2000/svg"
                 name == "xmlns:xlink" -> value == "http://www.w3.org/1999/xlink"
+                name == "d" || name == "points" -> {
+                    // SVG allows XML whitespace between coordinates, including in wrapped exports.
+                    if (value.length > MaxPresentationLength) false
+                    else {
+                        value = value.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+                        isSafeSvgPresentationValue(value)
+                    }
+                }
                 name == "style" -> {
                     value = cleanStyle(value, svg = true)
                     value.isNotEmpty()

@@ -51,6 +51,29 @@ class DemoPageTest {
     }
 
     @Test
+    fun syntaxExamplesKeepTheirFormattingAndNavigationTargets() {
+        val document = DemoPage.Syntax.parse()
+        val nodes = document.elements()
+        assertEquals(listOf("note", "tip", "important", "warning", "caution"), nodes.mapNotNull { it.semantic.alert?.kind })
+        assertEquals(listOf(true, false), nodes.mapNotNull { it.semantic.task?.checked })
+        assertTrue(nodes.any { it.role == NodeRole.Inline.MATH && it.semantic.math?.expression != null })
+        assertTrue(nodes.any { it.tag == "td" && it.textContent() == "High | low" })
+        assertTrue(nodes.any { it.tag == "strong" && it.children.elements().any { child -> child.tag == "em" } })
+        assertTrue("*literal stars*" in document.plainText)
+        assertFalse("This comment" in document.plainText)
+        val links = nodes.filter { it.tag == "a" }
+        for (link in links.filter { it.attr("href")?.startsWith('#') == true }) document.targetOf(link)
+        val examples = nodes.filter { it.tag == "h3" && it.textContent() == "Example" }
+        assertEquals(examples[1].key, document.resolveAnchor("#example-1")?.nodeKey)
+        val details = nodes.single { it.role == NodeRole.Block.DETAILS }
+        assertTrue(details.children.elements().any { it.key == document.resolveAnchor("#field-note")?.nodeKey })
+        val references = links.filter { it.role == NodeRole.Inline.FOOTNOTE_REFERENCE }
+        assertEquals(2, references.size)
+        assertEquals(document.targetOf(references.first()), document.targetOf(references.last()))
+        assertEquals(references.map { it.key }, links.filter { it.attr("data-footnote-backref") != null }.map { document.targetOf(it) })
+    }
+
+    @Test
     fun discussionUsesIssueContextWithoutLinkingQuotedReferences() {
         val page = DemoPage.Discussion
         val document = page.parse()
@@ -84,6 +107,9 @@ class DemoPageTest {
         val diff = code.single { it.hasClass("language-diff") }.textContent().lines()
         assertTrue("-    return (reading.levelCm ?: 0).toString()" in diff)
         assertTrue("+    return reading.levelCm?.toString().orEmpty()" in diff)
+        val markdown = code.single { it.hasClass("language-markdown") }.textContent()
+        assertTrue("```json\n{ \"levelCm\": null }\n```" in markdown)
+        assertTrue("- [ ] Replace ~~unknown~~" in markdown)
     }
 
     @Test

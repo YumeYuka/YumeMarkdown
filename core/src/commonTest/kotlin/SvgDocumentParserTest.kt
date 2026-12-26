@@ -31,6 +31,23 @@ class SvgDocumentParserTest {
     }
 
     @Test
+    fun wrappedSvgGeometrySurvivesBothPipelinesWithoutAllowingUrlsOrOversizedPaths() {
+        val source = "<svg viewBox=\"0 0 40 20\">" +
+            "<path d=\"M1 2\nL3\t4Z\"/><polyline points=\"1,2\n3,4\"/>" +
+            "<path d=\"M0 0\nurl(https://example.org/bad)\"/>" +
+            "<path d=\"M0 0${"L1 1".repeat(1024)}\"/></svg>"
+        val markup = assertNotNull(sanitizeSvgDocument(source)).markup
+        assertTrue("M1 2 L3 4Z" in markup && "1,2 3,4" in markup, markup)
+        assertFalse("example.org" in markup || "L1 1" in markup)
+        val svg = GithubHtmlParser.parse(source).children.single() as HtmlElement
+        val shapes = svg.children.filterIsInstance<HtmlElement>()
+        assertEquals("M1 2 L3 4Z", shapes[0].attr("d"))
+        assertEquals("1,2 3,4", shapes[1].attr("points"))
+        assertNull(shapes[2].attr("d"))
+        assertNull(shapes[3].attr("d"))
+    }
+
+    @Test
     fun inlineSvgAnchorsPreserveGeometryAndOuterHtmlLinks() {
         val doc =
             GithubHtmlParser.parse(

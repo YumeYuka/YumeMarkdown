@@ -20,7 +20,7 @@
 
 ## 示例应用
 
-在 Android、桌面、iOS 和 Web 上体验[七个可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。对比 GFM 和 CommonMark，查看 GitHub HTML，试用动画 SVG、图表和长文档滚动。
+在 Android、桌面、iOS 和 Web 上体验[九个可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。打开 **Syntax** 对照源码切换 GFM 和 CommonMark；打开 **Profile** 查看内联 SVG 绘制的[个人贡献日历和活动卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)，或在 **SVG** 中查看雷达扫描动画。
 
 [运行示例](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
@@ -93,6 +93,8 @@ GitHub 页面上下文、在 `LazyColumn` 中插入正文、自定义渲染和�
   <a href="assets/light.png"><img src="assets/light.png" width="49%" alt="GitHub 浅色主题下的提示框、任务列表、表格和 Kotlin 代码"></a>
   <a href="assets/dark.png"><img src="assets/dark.png" width="49%" alt="同一篇文档在 GitHub 深色主题下的效果"></a>
 </p>
+
+<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="离线 SVG 示例：全年模拟贡献日历与每周活动趋势"></a>
 
 ## 许可证
 

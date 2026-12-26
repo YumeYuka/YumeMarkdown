@@ -136,7 +136,7 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
     // Only persist edits. In particular, don't put the generated long document in saved state.
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
-    var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead) }
+    var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead && page != DemoPage.Profile) }
     val showSource = if (wide) split else showEditor
     val source = draft ?: page.source
     val colors = style.palette

@@ -10,6 +10,9 @@ package moe.yumeyuka.markdown.compose
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -160,9 +163,78 @@ class MarkdownExtensionTest {
             "@@ -1 +1 @@" to "pl-mdr", "--- old" to "pl-md", "+++ new" to "pl-mi1")
     }
 
+    @Test
+    fun markdownRecognizesBlockMarkersAndTasksAcrossAliases() {
+        val source = "# Heading\r\nA setext heading\r\n===\r\n\r\n> Quote\r\n> - [ ] Open\r\n> + [X] Done\r\n\r\n1. First\r\n2. Second\r\n\r\n4) Fourth"
+        for (alias in listOf("markdown", " MD ", "GFM", "mdown", "mkd", "mkdn", "mkdown", "mdwn")) {
+            assertTokens(alias, source,
+                "# Heading" to "pl-mh", "A setext heading\r\n===" to "pl-mh", ">" to "pl-c",
+                ">" to "pl-c", "-" to "pl-ml", "[ ]" to "pl-c1",
+                ">" to "pl-c", "+" to "pl-ml", "[X]" to "pl-c1",
+                "1." to "pl-ml", "2." to "pl-ml", "4)" to "pl-ml")
+        }
+    }
+
+    @Test
+    fun markdownSeparatesLinksAndImagesFromEscapesAndInlineCode() {
+        assertTokens("md", "\\[raw](x) [broken](a(b) `[*raw*](x)` " +
+            "[name](<https://host/a b> \"~~title~~\") ![alt](img(a).svg) [escaped](a\\)b)",
+            "`[*raw*](x)`" to "pl-s",
+            "[name]" to "pl-ent", "<https://host/a b>" to "pl-corl",
+            "![alt]" to "pl-ent", "img(a).svg" to "pl-corl",
+            "[escaped]" to "pl-ent", "a\\)b" to "pl-corl")
+    }
+
+    @Test
+    fun markdownCodeKeepsItsLiteralSourceAndSuppressesInnerMarkup() {
+        val fence = "````md\r\n> # *inside*\r\n```\r\n- [x] [no](no)\r\n````"
+        val source = "\\# plain \\*escaped\\* snake_case `# *code* [x](url)`\r\n" +
+            "``outer ` remains\r\n**within** `` then ~~out~~\r\n\r\n" +
+            "$fence\r\n\r\n\t# *indent*\r\n\r\n# After"
+        assertTokens("md", source, "`# *code* [x](url)`" to "pl-s", "``outer ` remains\r\n**within** ``" to "pl-s",
+            "~~out~~" to "pl-mi", fence to "pl-s", "# *indent*" to "pl-s", "# After" to "pl-mh")
+
+        val input = AnnotatedString.Builder(source).apply { addStringAnnotation("source", "keep", 0, 8) }.toAnnotatedString()
+        val result = highlightCode(input, "md", style, MarkdownDefaults.extensions)
+        assertEquals(source, result.text)
+        assertEquals(input.getStringAnnotations(0, input.length), result.getStringAnnotations(0, result.length))
+    }
+
+    @Test
+    fun markdownNestedStylesAndQuotedFencesUseBothGitHubPalettes() {
+        val source = "**bold and *italic*** ~~strike~~\n\n> ~~~md\n> > *raw*\n> ~~~~\n> # Back"
+        val headings = listOf(false, true).map { dark ->
+            val theme = HtmlStyles(MarkdownDefaults.githubPalette(dark))
+            val spans = assertNotNull(SyntaxHighlighting.highlight(source, "gfm", theme))
+            assertEquals(listOf("**bold and *italic***", "*italic*", "~~strike~~", ">",
+                "~~~md\n> > *raw*\n> ~~~~", ">", ">", ">", "# Back"),
+                spans.map { source.substring(it.start, it.end) })
+            assertEquals(FontWeight.Bold, spans[0].item.fontWeight)
+            assertEquals(FontStyle.Italic, spans[1].item.fontStyle)
+            assertEquals(TextDecoration.LineThrough, spans[2].item.textDecoration)
+            assertEquals(theme.inlineStyleForClasses(setOf("pl-s")).color, spans[4].item.color)
+            assertEquals(theme.inlineStyleForClasses(setOf("pl-mh")).color, spans.last().item.color)
+            spans.last().item.color
+        }
+        assertTrue(headings[0] != headings[1])
+    }
+
+    @Test
+    fun markdownUnclosedCodeFollowsItsBlockContainer() {
+        val source = "- ```md\n  # literal\n  > *literal*\n# Heading\n` unmatched **bold**\n\n~~~md\n- [x] literal"
+        assertTokens("markdown", source, "-" to "pl-ml", "```md\n  # literal\n  > *literal*\n" to "pl-s",
+            "# Heading" to "pl-mh", "**bold**" to "pl-mb", "~~~md\n- [x] literal" to "pl-s")
+    }
+
+    @Test
+    fun markdownHighlightingDoesNotCreateThousandsOfStyleRuns() {
+        val input = AnnotatedString("# Heading\n".repeat(4500))
+        assertSame(input, highlightCode(input, "md", style, MarkdownDefaults.extensions))
+    }
+
     private fun assertTokens(language: String, source: String, vararg expected: Pair<String, String>) {
         val colors = listOf("pl-c", "pl-k", "pl-s", "pl-sr", "pl-c1", "pl-en", "pl-ent",
-            "pl-e", "pl-smi", "pl-mdr", "pl-md", "pl-mi1").mapIndexed { index, token ->
+            "pl-e", "pl-smi", "pl-mdr", "pl-md", "pl-mi1", "pl-mh", "pl-ml", "pl-corl", "pl-mi", "pl-mb").mapIndexed { index, token ->
             token to Color(0xff000000L or index.toLong())
         }.toMap()
         val style = HtmlStyles(MarkdownDefaults.githubPalette(false).copy(syntaxColors = colors))
