@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import moe.yumeyuka.markdown.core.SvgAnimatedRect
 import moe.yumeyuka.markdown.core.SvgMotion
 import moe.yumeyuka.markdown.core.SvgRectAnimation
+import moe.yumeyuka.markdown.core.SvgRectFrame
 import moe.yumeyuka.markdown.core.SvgTyping
 import moe.yumeyuka.markdown.core.SvgTypingLine
 import moe.yumeyuka.markdown.core.SvgViewBox
@@ -122,7 +123,10 @@ fun NativeSvgMotion(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(false) }
-    val phase = rememberSvgPhase(motion.durationMillis, active, visible)
+    val motionEnabled = svgMotionEnabled()
+    val phase = key(motion) {
+        rememberSvgPhase(motion.durationMillis, active && motionEnabled, visible)
+    }
     Box(
         modifier.clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
         contentAlignment = Alignment.Center,
@@ -130,14 +134,19 @@ fun NativeSvgMotion(
         Image(
             bitmap,
             alt,
-            Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height).graphicsLayer {
-                val t = phase()
-                translationX = size.width * motion.dx * t
-                translationY = size.height * motion.dy * t
-                rotationZ = motion.rotation * t
-                transformOrigin = TransformOrigin(motion.pivotX, motion.pivotY)
-                alpha = motion.startAlpha + (motion.endAlpha - motion.startAlpha) * t
-            },
+            Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                .then(
+                    if (motionEnabled) {
+                        Modifier.graphicsLayer {
+                            val t = phase()
+                            translationX = size.width * motion.dx * t
+                            translationY = size.height * motion.dy * t
+                            rotationZ = motion.rotation * t
+                            transformOrigin = TransformOrigin(motion.pivotX, motion.pivotY)
+                            alpha = motion.startAlpha + (motion.endAlpha - motion.startAlpha) * t
+                        }
+                    } else Modifier
+                ),
         )
     }
 }
@@ -151,9 +160,12 @@ fun NativeSvgRectAnimation(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(false) }
-    val phase = rememberSvgPhase(animation.durationMillis, active, visible)
-    val box = animation.viewport
+    val motionEnabled = svgMotionEnabled()
     val grid = remember(animation) { GridLayer(animation) }
+    val phase = key(animation) {
+        rememberSvgPhase(animation.durationMillis, active && motionEnabled && grid.animated, visible)
+    }
+    val box = animation.viewport
     DisposableEffect(grid) { onDispose(grid::close) }
     Canvas(
         modifier
@@ -171,67 +183,228 @@ fun NativeSvgRectAnimation(
         )
         canvas.scale(scale, scale)
         canvas.translate(-box.x, -box.y)
-        grid.draw(canvas, phase())
+        if (motionEnabled) grid.draw(canvas, phase()) else grid.drawStatic(canvas)
         canvas.restore()
     }
 }
 
 private fun blendGridColors(a: Int, b: Int, f: Float) = lerp(Color(a), Color(b), f).toArgb()
 
-/** A moving head or growing bar never re-records an unchanged fixed-geometry prefix. */
+private fun SvgAnimatedRect.hasFixedGeometry(): Boolean {
+    val first = frames.first()
+    return frames.all { it.dx == first.dx && it.dy == first.dy && it.scaleX == first.scaleX }
+}
+
+/** Recheck only interpolating colors and tracks whose transition boundaries were crossed. */
+internal class GridColorTimeline(
+    private val tracks: List<SvgAnimatedRect>,
+    private val recordedTrackCount: Int,
+) {
+    private class Boundary(val time: Float, val track: Int)
+
+    private val boundaries = buildList {
+        for ((track, rect) in tracks.withIndex()) {
+            var previous = rect.frames.first()
+            for (i in 1 until rect.frames.size) {
+                val next = rect.frames[i]
+                if (previous.argb != next.argb) {
+                    add(Boundary(previous.time, track))
+                    add(Boundary(next.time, track))
+                }
+                previous = next
+            }
+        }
+    }.sortedBy { it.time }
+    private val colors = IntArray(tracks.size) { tracks[it].frames.first().argb }
+    private val pending = BooleanArray(tracks.size)
+    private val active = IntArray(tracks.size)
+    private var activeCount = 0
+    private var cursor = -1
+    private var lastTime = Float.NaN
+
+    val animated: Boolean get() = tracks.isNotEmpty()
+
+    operator fun get(track: Int): Int = colors[track]
+
+    private fun enqueue(track: Int) {
+        if (!pending[track]) {
+            pending[track] = true
+            active[activeCount++] = track
+        }
+    }
+
+    fun sample(time: Float): Boolean {
+        if (time == lastTime) return false
+        lastTime = time
+        if (
+            cursor < 0 ||
+                (cursor < boundaries.size && boundaries[cursor].time <= time) ||
+                (cursor > 0 && boundaries[cursor - 1].time > time)
+        ) {
+            var low = 0
+            var high = boundaries.size
+            while (low < high) {
+                val mid = (low + high) ushr 1
+                if (boundaries[mid].time <= time) low = mid + 1 else high = mid
+            }
+            val from = minOf(cursor, low)
+            val end = maxOf(cursor, low)
+            if (cursor < 0 || end - from > tracks.size) {
+                for (track in tracks.indices) enqueue(track)
+            } else {
+                for (i in from until end) enqueue(boundaries[i].track)
+            }
+            cursor = low
+        }
+        var dirty = false
+        var i = 0
+        while (i < activeCount) {
+            val track = active[i]
+            val cell = tracks[track]
+            val index = cell.frameIndex(time)
+            val a = cell.frames[index]
+            val b = cell.frames.getOrNull(index + 1) ?: a
+            val interpolating = a.argb != b.argb && b.time > a.time
+            val color =
+                if (interpolating)
+                    blendGridColors(a.argb, b.argb, (time - a.time) / (b.time - a.time))
+                else a.argb
+            if (colors[track] != color) {
+                colors[track] = color
+                if (track < recordedTrackCount) dirty = true
+            }
+            if (interpolating) {
+                i++
+            } else {
+                pending[track] = false
+                active[i] = active[--activeCount]
+            }
+        }
+        return dirty
+    }
+}
+
 private class GridLayer(animation: SvgRectAnimation) {
     private val cells = animation.rects
-    private val fixed =
-        cells.indexOfFirst { rect ->
-            rect.frames.any { it.dx != 0f || it.dy != 0f || it.scaleX != 1f }
-        }.takeIf { it >= 0 } ?: cells.size
-    private val colors = IntArray(fixed)
+    private val fixedGeometry = BooleanArray(cells.size) { cells[it].hasFixedGeometry() }
+    // Cache one contiguous run to preserve SVG paint order without allocating a display per run.
+    private val recorded = longestRun()
+    private val trackIndices = IntArray(cells.size) { -1 }
+    private val colors = createColorTimeline()
+    val animated = colors.animated || fixedGeometry.any { !it }
+    private val display = lazy(LazyThreadSafetyMode.NONE) {
+        if (recorded.isEmpty()) null else createSvgGridDisplay(animation.viewport)
+    }
+    private var needsRecording = true
+    private var drawTarget: GraphicsCanvas? = null
     private val fill = Paint().apply { isAntiAlias = true }
     private val border = Paint().apply {
         isAntiAlias = true
         style = PaintingStyle.Stroke
     }
-    private val display = if (fixed == 0) null else createSvgGridDisplay(animation.viewport)
     private val drawFixed: (GraphicsCanvas) -> Unit = { canvas ->
-        for (i in 0 until fixed) rect(canvas, cells[i], colors[i], 0f, 0f, 1f)
+        for (i in recorded) drawFixedCell(canvas, i)
+        // Android software canvases record directly and leave the hardware display stale.
+        if (canvas !== drawTarget) needsRecording = false
+    }
+
+    private fun longestRun(): IntRange {
+        var longest = IntRange.EMPTY
+        var start = 0
+        for (i in 0..cells.size) {
+            if (i < cells.size && fixedGeometry[i]) continue
+            if (i - start > longest.last - longest.first + 1) longest = start until i
+            start = i + 1
+        }
+        return longest
+    }
+
+    private fun createColorTimeline(): GridColorTimeline {
+        val tracks = mutableListOf<SvgAnimatedRect>()
+        val indices = mutableMapOf<List<SvgRectFrame>, Int>()
+        fun register(i: Int) {
+            val cell = cells[i]
+            val frames = cell.frames
+            if (frames.all { it.argb == frames.first().argb }) return
+            trackIndices[i] = indices.getOrPut(frames) {
+                tracks.add(cell)
+                tracks.lastIndex
+            }
+        }
+        for (i in recorded) register(i)
+        val recordedTrackCount = tracks.size
+        for (i in cells.indices) {
+            if (i !in recorded && fixedGeometry[i]) register(i)
+        }
+        return GridColorTimeline(tracks, recordedTrackCount)
     }
 
     fun close() {
-        display?.close()
+        if (display.isInitialized()) display.value?.close()
     }
 
+    fun drawStatic(canvas: GraphicsCanvas) {
+        val baseVisible = cells.any { it.hasVisiblePaint(it.baseFrame) }
+        for (cell in cells) {
+            val frame =
+                if (baseVisible) cell.baseFrame
+                else cell.frames.firstOrNull { cell.hasVisiblePaint(it) } ?: cell.baseFrame
+            rect(canvas, cell, frame.argb, frame.dx, frame.dy, frame.scaleX)
+        }
+    }
+
+    private fun SvgAnimatedRect.hasVisiblePaint(frame: SvgRectFrame): Boolean =
+        frame.scaleX > 0f &&
+            (frame.argb ushr 24 != 0 || ((stroke ?: 0) ushr 24 != 0 && strokeWidth > 0f))
+
     fun draw(canvas: GraphicsCanvas, time: Float) {
-        var dirty = false
-        for (i in 0 until fixed) {
-            val cell = cells[i]
-            val index = cell.frameIndex(time)
-            val a = cell.frames[index]
-            val b = cell.frames.getOrNull(index + 1) ?: a
-            val color =
-                if (a.argb == b.argb) a.argb
-                else blendGridColors(a.argb, b.argb, (time - a.time) / (b.time - a.time))
-            if (colors[i] != color) {
-                colors[i] = color
-                dirty = true
+        if (colors.sample(time)) needsRecording = true
+        if (recorded.isEmpty()) {
+            for (i in cells.indices) drawCell(canvas, i, time)
+            return
+        }
+        for (i in 0 until recorded.first) drawCell(canvas, i, time)
+        val cached = display.value
+        if (cached == null) {
+            drawFixed(canvas)
+        } else {
+            drawTarget = canvas
+            try {
+                cached.draw(canvas, needsRecording, drawFixed)
+            } finally {
+                drawTarget = null
             }
         }
-        if (display != null) display.draw(canvas, dirty, drawFixed) else drawFixed(canvas)
-        for (i in fixed until cells.size) {
-            val cell = cells[i]
-            val index = cell.frameIndex(time)
-            val a = cell.frames[index]
-            val b = cell.frames.getOrNull(index + 1) ?: a
-            val f = if (b.time > a.time) (time - a.time) / (b.time - a.time) else 0f
-            val color = if (a.argb == b.argb) a.argb else blendGridColors(a.argb, b.argb, f)
-            rect(
-                canvas,
-                cell,
-                color,
-                a.dx + (b.dx - a.dx) * f,
-                a.dy + (b.dy - a.dy) * f,
-                a.scaleX + (b.scaleX - a.scaleX) * f,
-            )
+        for (i in recorded.last + 1 until cells.size) drawCell(canvas, i, time)
+    }
+
+    private fun drawFixedCell(canvas: GraphicsCanvas, i: Int) {
+        val cell = cells[i]
+        val frame = cell.frames.first()
+        val track = trackIndices[i]
+        val color = if (track < 0) frame.argb else colors[track]
+        rect(canvas, cell, color, frame.dx, frame.dy, frame.scaleX)
+    }
+
+    private fun drawCell(canvas: GraphicsCanvas, i: Int, time: Float) {
+        if (fixedGeometry[i]) {
+            drawFixedCell(canvas, i)
+            return
         }
+        val cell = cells[i]
+        val index = cell.frameIndex(time)
+        val a = cell.frames[index]
+        val b = cell.frames.getOrNull(index + 1) ?: a
+        val f = if (b.time > a.time) (time - a.time) / (b.time - a.time) else 0f
+        val color = if (a.argb == b.argb) a.argb else blendGridColors(a.argb, b.argb, f)
+        rect(
+            canvas,
+            cell,
+            color,
+            a.dx + (b.dx - a.dx) * f,
+            a.dy + (b.dy - a.dy) * f,
+            a.scaleX + (b.scaleX - a.scaleX) * f,
+        )
     }
 
     private fun rect(
@@ -291,7 +464,10 @@ fun NativeSvgTyping(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(false) }
-    val phase = rememberSvgPhase(typing.lineMillis * typing.lines.size, active, visible)
+    val motionEnabled = svgMotionEnabled()
+    val phase = key(typing) {
+        rememberSvgPhase(typing.lineMillis * typing.lines.size, active && motionEnabled, visible)
+    }
     val box = typing.viewport
     val painter = rememberSvgTypingPainter(typing.lines.size)
     Canvas(
@@ -301,16 +477,18 @@ fun NativeSvgTyping(
             .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
             .semantics { contentDescription = alt ?: typing.lines.first().text },
     ) {
-        val time = phase() * typing.lines.size
+        val time = if (motionEnabled) phase() * typing.lines.size else 0f
         val index = time.toInt().coerceAtMost(typing.lines.lastIndex)
         val line = typing.lines[index]
         val t = time - index
         val fraction =
             when {
+                !motionEnabled -> 1f
                 t < line.reveal -> t / line.reveal
                 t <= line.erase -> 1f
                 else -> (1f - t) / (1f - line.erase)
             }
+        if (fraction <= 0f) return@Canvas
         val scale = minOf(size.width / box.width, size.height / box.height)
         val width = box.width * scale
         val start = (size.width - width) / 2

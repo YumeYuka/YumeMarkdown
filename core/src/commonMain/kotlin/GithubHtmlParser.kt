@@ -744,7 +744,7 @@ internal fun sanitizeSvgAttributes(element: Element) {
                 !allowed || name.startsWith("on") -> false
                 name == "xmlns" -> value == "http://www.w3.org/2000/svg"
                 name == "xmlns:xlink" -> value == "http://www.w3.org/1999/xlink"
-                name == "d" || name == "points" -> {
+                name == "d" || name == "points" || (tag == "animatemotion" && name == "path") -> {
                     // SVG allows XML whitespace between coordinates, including in wrapped exports.
                     if (value.length > MaxPresentationLength) false
                     else {

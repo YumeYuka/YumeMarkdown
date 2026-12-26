@@ -7,31 +7,42 @@
 
 package moe.yumeyuka.markdown.core
 
-import com.fleeksoft.ksoup.nodes.Element
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
-/** Sanitized, immutable SVG fragments. Only numeric values are written between fragments. */
+/** Sanitized, immutable SVG fragments with bounded numeric animation tracks. */
 @ConsistentCopyVisibility
 data class SvgTimeline
 internal constructor(
     private val fragments: List<String>,
-    private val tracks: List<SvgTrack>,
+    private val slots: List<SvgMarkupSlot>,
     val scene: SvgScene?,
 ) {
-    val durationMillis: Long = tracks.maxOf { it.clock.end }
+    val durationMillis: Long = slots.maxOf { it.track.end }
+    // Reserve room for sampled attributes too: omitting them doubles the builder near the end
+    // of every otherwise mostly static document.
+    private val markupCapacity =
+        fragments.sumOf { it.length } + slots.sumOf { slot ->
+            (slot.attribute?.length?.plus(4) ?: 0) +
+                slot.track.parts.sumOf { it.length } + 12 * slot.track.parts.lastIndex
+        }
     val estimatedBytes =
         (scene?.estimatedBytes ?: 0) +
             fragments.sumOf { it.length * 2 } +
-            tracks.sumOf { it.estimatedBytes }
+            slots.sumOf { it.track.estimatedBytes }
 
-    fun markupAt(elapsedMillis: Long): String = buildString {
-        tracks.forEachIndexed { index, track ->
-            append(fragments[index])
-            track.write(this, elapsedMillis.coerceAtLeast(0))
+    fun markupAt(elapsedMillis: Long): String = buildString(markupCapacity) {
+        val time = elapsedMillis.coerceAtLeast(0)
+        for (i in slots.indices) {
+            append(fragments[i])
+            val slot = slots[i]
+            slot.track.write(this, time, slot.attribute)
         }
         append(fragments.last())
     }
 }
+
+internal data class SvgMarkupSlot(val track: SvgTrack, val attribute: String?)
 
 @ConsistentCopyVisibility
 data class SvgTrack
@@ -40,96 +51,108 @@ internal constructor(
     val parts: List<String>,
     val frames: List<Pair<Float, List<Float>>>,
     val color: Boolean,
+    private val base: List<Float>?,
+    private val baseMarkup: String?,
+    private val discrete: Boolean,
+    private val easings: List<SvgEasing>?,
+    private val path: Boolean,
+    private val lower: SvgTrack?,
 ) {
-    val estimatedBytes =
-        256 + parts.sumOf { 48 + it.length * 2 } + frames.sumOf { 80 + it.second.size * 24 }
+    internal val end: Long = maxOf(clock.end, lower?.end ?: 0L)
+    internal val layers: Int = 1 + (lower?.layers ?: 0)
+    internal val sceneCompatible: Boolean =
+        (!clock.needsBase || base != null) &&
+            (lower == null || (lower.sceneCompatible && lower.parts == parts && lower.color == color))
+    val estimatedBytes: Int =
+        256 + parts.sumOf { 48 + it.length * 2 } + frames.sumOf { 80 + it.second.size * 24 } +
+            (baseMarkup?.length ?: 0) * 2 + (lower?.estimatedBytes ?: 0)
 
-    fun sample(time: Long, output: FloatArray) {
+    private fun active(time: Long): SvgTrack? {
+        var track: SvgTrack? = this
+        while (track != null && !track.clock.applies(time)) track = track.lower
+        return track
+    }
+
+    private inline fun interpolate(time: Long, emit: (Int, Float) -> Unit) {
         val t = clock.progress(time)
-        var index = 1
-        while (index < frames.lastIndex && frames[index].first < t) index++
-        val (start, a) = frames[index - 1]
-        val (end, b) = frames[index]
-        val f = clock.ease((t - start) / (end - start))
-        for (i in a.indices) output[i] = a[i] + (b[i] - a[i]) * f
+        // Upper bound handles both discrete transitions and repeated SMIL keyTimes.
+        var lo = 0
+        var hi = frames.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (frames[mid].first <= t) lo = mid + 1 else hi = mid
+        }
+        val index = (lo - 1).coerceAtLeast(0)
+        val a = frames[index].second
+        if (discrete) {
+            for (i in a.indices) emit(i, a[i])
+            return
+        }
+        val segment = index.coerceAtMost(frames.lastIndex - 1)
+        val start = frames[segment]
+        val end = frames[segment + 1]
+        val easing = easings?.get(segment) ?: clock.easing
+        val progress = if (start.first == end.first) 1f else (t - start.first) / (end.first - start.first)
+        val f = easing.evaluate(progress, easing is SvgEasing.Steps && clock.beforeStep(time))
+        val from = start.second
+        val to = end.second
+        for (i in from.indices) {
+            val value = when (f) {
+                0f -> from[i]
+                1f -> to[i]
+                else -> from[i] + (to[i] - from[i]) * f
+            }
+            emit(i, value)
+        }
     }
 
-    internal fun write(out: StringBuilder, time: Long) {
-        val values = FloatArray(parts.size - 1)
-        sample(time, values)
-        for (i in values.indices) {
-            out.append(parts[i])
-            val n = values[i]
-            if (color) {
-                out.append(n.roundToInt().coerceIn(0, 255))
-            } else {
-                val literal = n.toString()
-                out.append(literal)
-                // Keep the same decimal form when JS stringifies an integral Float as an Int.
-                if (literal.none { it == '.' || it == 'e' || it == 'E' }) out.append(".0")
-            }
+    /** Samples into the caller's buffer. Values without a numeric representation are NaN. */
+    fun sample(time: Long, output: FloatArray) {
+        val elapsed = time.coerceAtLeast(0)
+        val track = active(elapsed)
+        if (track != null && (track === this || (track.parts == parts && track.color == color))) {
+            track.interpolate(elapsed) { i, value -> output[i] = value }
+        } else {
+            for (i in 0 until parts.lastIndex) output[i] = if (track == null) base?.get(i) ?: Float.NaN else Float.NaN
         }
-        out.append(parts.last())
+    }
+
+    internal fun write(out: StringBuilder, time: Long, attribute: String?) {
+        val track = active(time)
+        if (track == null && base == null && baseMarkup == null) return
+        if (attribute != null) out.append(' ').append(attribute).append("=\"")
+        when {
+            track != null -> {
+                track.interpolate(time) { i, value -> track.appendNumber(out, i, value) }
+                out.append(track.parts.last())
+            }
+            base != null -> {
+                for (i in base.indices) appendNumber(out, i, base[i])
+                out.append(parts.last())
+            }
+            else -> out.append(baseMarkup)
+        }
+        if (attribute != null) out.append('"')
+    }
+
+    private fun appendNumber(out: StringBuilder, index: Int, number: Float) {
+        out.append(parts[index])
+        if (color) {
+            out.append(number.roundToInt().coerceIn(0, 255))
+        } else if (path && number == number.toInt().toFloat()) {
+            // In particular, SVG arc flags accept only integer tokens.
+            out.append(number.toInt())
+        } else {
+            val literal = number.toString()
+            out.append(literal)
+            // Keep the same decimal form when JS stringifies an integral Float as an Int.
+            if (literal.none { it == '.' || it == 'e' || it == 'E' }) out.append(".0")
+        }
     }
 }
 
-internal data class SvgTiming(
-    val duration: Long,
-    val delay: Long,
-    val repeats: Int,
-    val easing: String,
-    val direction: String = "normal",
-) {
-    val end = if (repeats == 0) Long.MAX_VALUE else (delay + duration * repeats).coerceAtLeast(0)
-
-    fun progress(time: Long): Float {
-        val elapsed = (time.coerceAtMost(Long.MAX_VALUE - 86400000L) - delay).coerceAtLeast(0)
-        val done = time >= end
-        val cycle = if (done) repeats - 1L else elapsed / duration
-        val t = if (done) 1f else (elapsed % duration).toFloat() / duration
-        val reverse =
-            when (direction) {
-                "reverse" -> true
-                "alternate" -> cycle % 2 == 1L
-                "alternate-reverse" -> cycle % 2 == 0L
-                else -> false
-            }
-        return if (reverse) 1f - t else t
-    }
-
-    // CSS timing functions are cubic Beziers. Invert x to sample y at elapsed time.
-    fun ease(t: Float): Float {
-        if (t <= 0 || t >= 1 || easing == "linear") return t
-        val x1 =
-            when (easing) {
-                "ease" -> .25f
-                "ease-out" -> 0f
-                else -> .42f
-            }
-        val x2 =
-            when (easing) {
-                "ease" -> .25f
-                "ease-in" -> 1f
-                else -> .58f
-            }
-        fun curve(u: Float, a: Float, b: Float) =
-            3 * u * (1 - u) * ((1 - u) * a + u * b) + u * u * u
-        var lo = 0f
-        var hi = 1f
-        repeat(12) {
-            val mid = (lo + hi) / 2
-            if (curve(mid, x1, x2) < t) lo = mid else hi = mid
-        }
-        return curve((lo + hi) / 2, if (easing == "ease") .1f else 0f, 1f)
-    }
-}
-
-private const val token = "__svg_numeric_track_"
-private val marker = Regex("$token([0-9]+)__")
 private val numeric = Regex("""[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?""")
-private val whitespace = Regex("""\s+""")
-private val simpleSelector = Regex("""[.#]?[\w-]+(?:[.#][\w-]+){0,3}(?:\s+[#.]?[\w-]+){0,2}""")
-private val geometric =
+internal val geometric =
     setOf(
         "width",
         "height",
@@ -150,7 +173,7 @@ private val geometric =
         "offset",
     )
 private val colors = setOf("fill", "stroke", "color", "stop-color")
-private val supported =
+internal val supported =
     geometric +
         colors +
         setOf(
@@ -165,49 +188,32 @@ private val supported =
             "stop-opacity",
             "letter-spacing",
         )
-private val easings = setOf("linear", "ease", "ease-in", "ease-out", "ease-in-out")
-private val directions = setOf("normal", "reverse", "alternate", "alternate-reverse")
-private val transforms = setOf("rotate", "scale", "translate", "skewX", "skewY", "matrix")
+internal val inherited = setOf("fill", "stroke", "color", "fill-opacity", "stroke-opacity", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "font-size", "letter-spacing")
+internal val transforms = setOf("rotate", "scale", "translate", "skewX", "skewY", "matrix")
 private val translateAxis = Regex("""translate([XY])\(([-+.\d]+)\)""")
 private val transformList = Regex("""(?:[A-Za-z]+\([0-9.,+\s-]+\)\s*)+""")
 
-private fun String.millis(): Long? {
-    val value =
-        when {
-            endsWith("ms") -> dropLast(2).toDoubleOrNull()
-            endsWith("s") -> dropLast(1).toDoubleOrNull()?.times(1000)
-            else -> null
+private fun escapeAttribute(value: String): String = buildString(value.length) {
+    for (c in value) {
+        when (c) {
+            '&' -> append("&amp;")
+            '"' -> append("&quot;")
+            '<' -> append("&lt;")
+            else -> append(c)
         }
-    return value?.takeIf { it in -86400000.0..86400000.0 }?.toLong()
-}
-
-private fun cssClock(style: Map<String, String>, words: List<String>): SvgTiming? {
-    val times = words.mapNotNull { it.millis() }
-    val duration = style["animation-duration"]?.millis() ?: times.firstOrNull() ?: return null
-    if (duration < 16 || style["animation-play-state"] == "paused") return null
-    val delay = style["animation-delay"]?.millis() ?: times.getOrNull(1) ?: 0L
-    val repeat =
-        style["animation-iteration-count"]
-            ?: words.firstOrNull { it == "infinite" || it.toIntOrNull() != null }
-    val count =
-        if (repeat == "infinite") 0
-        else (repeat ?: "1").toIntOrNull()?.takeIf { it in 1..100000 } ?: return null
-    return SvgTiming(
-        duration,
-        delay,
-        count,
-        style["animation-timing-function"] ?: words.firstOrNull { it in easings } ?: "ease",
-        style["animation-direction"] ?: words.firstOrNull { it in directions } ?: "normal",
-    )
+    }
 }
 
 private fun normalizeValue(property: String, raw: String): String? {
     val value = raw.trim().replace("px", "")
     if (property in colors) {
-        val hex = value.removePrefix("#")
+        val hex = when (value.lowercase()) {
+            "black" -> "000"
+            "white" -> "fff"
+            else -> value.removePrefix("#").takeIf { value.startsWith('#') } ?: return null
+        }
         if (
-            !value.startsWith('#') ||
-                hex.length !in listOf(3, 6) ||
+            (hex.length != 3 && hex.length != 6) ||
                 hex.any { it.digitToIntOrNull(16) == null }
         )
             return null
@@ -217,13 +223,13 @@ private fun normalizeValue(property: String, raw: String): String? {
     }
     if (property == "transform") {
         val normalized =
-            translateAxis.replace(value.replace("deg", "")) { m ->
+            translateAxis.replace(value.replace("deg", "").replace(',', ' ')) { m ->
                 val n = m.groupValues[2]
                 if (m.groupValues[1] == "X") "translate($n 0)" else "translate(0 $n)"
             }
         if (
             !normalized.matches(transformList) ||
-                Regex("[A-Za-z]+").findAll(normalized).any { it.value !in transforms }
+                transformName.findAll(normalized).any { it.value !in transforms }
         )
             return null
         return normalized
@@ -232,196 +238,117 @@ private fun normalizeValue(property: String, raw: String): String? {
     return if (property == "font-size" && !value.endsWith('%')) "${value}px" else value
 }
 
-private fun compileTrack(
-    property: String,
-    values: Map<Float, String>,
-    clock: SvgTiming,
-): SvgTrack? {
-    if (values.size !in 2..128 || 0f !in values || 1f !in values) return null
-    var parts: List<String>? = null
-    val frames =
-        values.entries.sortedBy { it.key }.map { (time, raw) ->
-            if (time !in 0f..1f || raw.length > 1024) return null
-            val value = normalizeValue(property, raw) ?: return null
-            val literals = value.split(numeric)
-            if (literals.size !in 2..65 || (parts != null && parts != literals)) return null
-            parts = literals
-            val numbers =
-                numeric
-                    .findAll(value)
-                    .map { it.value.toFloatOrNull() }
-                    .toList()
-                    .map { it?.takeIf { n -> n in -1e7f..1e7f } ?: return null }
-            time to numbers
-        }
-    return SvgTrack(clock, parts ?: return null, frames, property in colors)
+private data class NumericValue(val parts: List<String>, val numbers: List<Float>)
+
+private fun numericValue(value: String): NumericValue? {
+    val parts = mutableListOf<String>()
+    val numbers = mutableListOf<Float>()
+    var start = 0
+    for (match in numeric.findAll(value)) {
+        if (numbers.size == 64) return null
+        numbers.add(match.value.toFloatOrNull()?.takeIf { it in -1e7f..1e7f } ?: return null)
+        parts.add(value.substring(start, match.range.first))
+        start = match.range.last + 1
+    }
+    if (numbers.isEmpty()) return null
+    parts.add(value.substring(start))
+    return NumericValue(parts, numbers)
 }
 
-/**
- * Bind tracks before the poster pass removes the CSS/SMIL instructions. No DOM survives parsing.
- */
-internal class SvgTimelineCompiler {
-    private data class Binding(val target: Element, val property: String, val css: Boolean)
+private val transformName = Regex("[A-Za-z]+(?=\\()")
 
-    private val bindings = linkedMapOf<Binding, SvgTrack>()
-    private var remaining = 1_000_000
-
-    private fun add(
-        target: Element,
-        property: String,
-        css: Boolean,
-        values: Map<Float, String>,
-        clock: SvgTiming,
-    ) {
-        if (bindings.size >= 512 || remaining <= 0 || property !in supported) return
-        remaining -= values.values.sumOf { it.length } + 64
-        val track = compileTrack(property, values, clock) ?: return
-        remaining -= track.estimatedBytes
-        if (remaining >= 0)
-            bindings[Binding(target, property, css && property !in geometric)] = track
+private fun transformIdentity(parts: List<String>): List<Float>? {
+    // A missing transform can share a frame template only when its identity is unambiguous.
+    var operation = ""
+    var argument = 0
+    return List(parts.lastIndex) { i ->
+        val next = transformName.find(parts[i])?.value
+        if (next != null) {
+            operation = next
+            argument = 0
+        }
+        val initial = when (operation) {
+            "translate", "rotate", "skewX", "skewY" -> 0f
+            "scale" -> 1f
+            "matrix" -> if (argument == 0 || argument == 3) 1f else 0f
+            else -> return null
+        }
+        argument++
+        initial
     }
+}
 
-    fun collect(root: Element) {
-        val elements = root.getAllElements()
-        for (node in elements) {
-            if (node.normalName() in listOf("animate", "animatetransform")) smil(node)
-        }
-        val rules = root.getElementsByTag("style").flatMap { svgCssBlocks(it.wholeText()).toList() }
-        val keys =
-            rules
-                .filter { it.first.startsWith("@keyframes ") }
-                .associate { it.first.substringAfter(' ') to it.second }
-        if (keys.isEmpty()) return
-        val styles = mutableMapOf<Element, MutableMap<String, String>>()
-        var scans = 500_000
-        for ((selector, body) in rules) {
-            if (selector.startsWith('@') || body.length > 4096) continue
-            val props = body.properties()
-            if (props.keys.none { it in supported || it.startsWith("animation") }) continue
-            for (part in selector.split(',')) {
-                val simple = part.trim()
-                if (simple.length > 128 || !simple.matches(simpleSelector)) continue
-                scans -= elements.size
-                if (scans < 0) return
-                for (target in runCatching { root.select(simple) }.getOrNull() ?: continue) {
-                    remaining -= 16 + props.size * 8
-                    if (remaining < 0) return
-                    styles.getOrPut(target) { mutableMapOf() }.putAll(props)
-                }
+internal enum class SvgCalculation { Linear, Discrete, Paced, Spline }
+
+private fun pacedFrames(property: String, parts: List<String>, frames: List<Pair<Float, List<Float>>>): List<Pair<Float, List<Float>>>? {
+    if (property == "d" || (property == "transform" && parts.first() == "matrix(")) return null
+    val distances = DoubleArray(frames.size)
+    for (i in 1 until frames.size) {
+        val a = frames[i - 1].second
+        val b = frames[i].second
+        var squares = 0.0
+        for (j in a.indices) {
+            val delta = (b[j] - a[j]).toDouble()
+            if (property == "transform" && parts.first() == "rotate(" && j > 0) {
+                if (delta != 0.0) return null
+            } else {
+                squares += delta * delta
             }
         }
-        for (target in elements) {
-            if (target !in styles && !target.hasAttr("style")) continue
-            val style = styles[target].orEmpty() + target.attr("style").properties()
-            val shorthand = style["animation"].orEmpty()
-            if (shorthand.length > 256 || ',' in shorthand) continue
-            val words = shorthand.split(whitespace)
-            val name = style["animation-name"] ?: words.firstOrNull { it in keys } ?: continue
-            val body = keys[name] ?: continue
-            remaining -= body.length
-            if (remaining < 0) return
-            val timing = cssClock(style, words) ?: continue
-            val frames = mutableMapOf<String, MutableMap<Float, String>>()
-            for ((step, rule) in svgCssBlocks(body)) {
-                val props = rule.properties().filterKeys { it in supported }
-                for (position in step.split(',')) {
-                    val t =
-                        when (val s = position.trim()) {
-                            "from" -> 0f
-                            "to" -> 1f
-                            else -> s.removeSuffix("%").toFloatOrNull()?.div(100) ?: continue
-                        }
-                    for ((key, value) in props) {
-                        remaining -= 24
-                        if (remaining < 0) return
-                        val base = style[key] ?: target.attr(key)
-                        frames.getOrPut(key) { mutableMapOf() }[t] =
-                            if (value.startsWith("calc(")) base else value
-                    }
-                }
-            }
-            for ((property, values) in frames) {
-                val base =
-                    style[property]
-                        ?: target.attr(property).ifEmpty {
-                            if (property.endsWith("opacity")) "1" else "0"
-                        }
-                values.getOrPut(0f) { base }
-                values.getOrPut(1f) { base }
-                add(target, property, true, values, timing)
-            }
-        }
+        distances[i] = distances[i - 1] + sqrt(squares)
     }
+    val total = distances.last()
+    if (total == 0.0) return frames
+    return List(frames.size) { i -> (distances[i] / total).toFloat() to frames[i].second }
+}
 
-    private fun smil(node: Element) {
-        val target = node.parent() ?: return
-        val property = node.attr("attributeName")
-        if (
-            property !in supported ||
-                node.attr("calcMode") !in listOf("", "linear") ||
-                node.hasAttr("href") ||
-                node.hasAttr("xlink:href")
-        )
-            return
-        val duration = node.attr("dur").millis()?.takeIf { it >= 16 } ?: return
-        val delay = node.attr("begin").ifBlank { "0s" }.millis() ?: return
-        val repeats = node.attr("repeatCount").ifBlank { "1" }
-        val count =
-            if (repeats == "indefinite") 0
-            else repeats.toIntOrNull()?.takeIf { it in 1..100000 } ?: return
-        val values =
-            if (node.hasAttr("values")) node.attr("values").trimEnd(';', ' ').split(';')
-            else listOf(node.attr("from").ifBlank { target.attr(property) }, node.attr("to"))
-        if (values.size !in 2..128) return
-        val times =
-            if (node.hasAttr("keyTimes"))
-                node.attr("keyTimes").split(';').map { it.trim().toFloatOrNull() ?: return }
-            else values.indices.map { it.toFloat() / values.lastIndex }
-        if (times.size != values.size || times.zipWithNext().any { it.first >= it.second }) return
-        val type = node.attr("type")
-        if (property == "transform" && type !in transforms) return
-        val frames =
-            times.zip(values).associate { (time, value) ->
-                time to if (property == "transform") "$type(${value.trim()})" else value.trim()
-            }
-        add(target, property, false, frames, SvgTiming(duration, delay, count, "linear"))
-    }
+internal fun compileTrack(
+    property: String,
+    values: List<Pair<Float, String>>,
+    clock: SvgTiming,
+    fallback: String?,
+    hasImplicitIdentity: Boolean,
+    lower: SvgTrack?,
+    calculation: SvgCalculation,
+    easings: List<SvgEasing>?,
+    trustedMotion: Boolean,
+    normalizedBase: String? = null,
+): SvgTrack? {
+    if (values.size !in 2..128 || values.first().first != 0f) return null
+    if (calculation != SvgCalculation.Discrete && values.last().first != 1f) return null
+    val path = property == "d"
+    var parts: List<String>? = null
+    val frames =
+        values.map { (time, raw) ->
+            if (time !in 0f..1f || raw.length > 1024) return null
+            val value = if (path || trustedMotion) raw else normalizeValue(property, raw) ?: return null
+            val parsed = numericValue(value) ?: return null
+            if (parts != null && parts != parsed.parts) return null
+            parts = parsed.parts
+            time to parsed.numbers
+        }
+    val literals = parts ?: return null
+    val timed = if (calculation == SvgCalculation.Paced) pacedFrames(property, literals, frames) ?: return null else frames
+    val base =
+        if (!clock.needsBase && lower == null) null
+        else if (hasImplicitIdentity) transformIdentity(literals)
+        else fallback?.let {
+            val value = if (path) normalizedBase else normalizeValue(property, it)
+            value?.let(::numericValue)?.takeIf { it.parts == literals }?.numbers
+        }
+    return SvgTrack(
+        clock, literals, timed, property in colors, base,
+        fallback?.takeIf { base == null && clock.needsBase }?.let(::escapeAttribute),
+        calculation == SvgCalculation.Discrete, easings, path, lower,
+    )
+}
 
-    fun finish(root: Element, poster: String): SvgTimeline? {
-        if (bindings.isEmpty() || token in poster) return null
-        val tracks = bindings.values.toList()
-        val originals = mutableListOf<Triple<Element, String, String?>>()
-        bindings.keys.forEachIndexed { i, (target, property, css) ->
-            val slot = "$token${i}__"
-            val attr = if (css) "style" else property
-            originals.add(
-                Triple(target, attr, if (target.hasAttr(attr)) target.attr(attr) else null),
-            )
-            if (css) {
-                val props = target.attr("style").properties()
-                props[property] = slot
-                target.attr("style", props.entries.joinToString(";") { "${it.key}:${it.value}" })
-            } else target.attr(property, slot)
-        }
-        val template = root.outerHtml()
-        if (template.length > 1_000_000) return null
-        val fragments = mutableListOf<String>()
-        val ordered = mutableListOf<SvgTrack>()
-        var start = 0
-        for (match in marker.findAll(template)) {
-            fragments.add(template.substring(start, match.range.first))
-            ordered.add(tracks[match.groupValues[1].toInt()])
-            start = match.range.last + 1
-        }
-        if (ordered.isEmpty()) return null
-        fragments.add(template.substring(start))
-        for ((target, attr, original) in originals.asReversed()) {
-            if (original == null) target.removeAttr(attr) else target.attr(attr, original)
-        }
-        val grouped =
-            bindings.entries
-                .groupBy { it.key.target }
-                .mapValues { (_, items) -> items.associate { it.key.property to it.value } }
-        return SvgTimeline(fragments, ordered, compileSvgScene(root, grouped))
+internal fun identityFrame(raw: String): String? {
+    val value = normalizeValue("transform", raw) ?: return null
+    val parts = numericValue(value)?.parts ?: return null
+    val identity = transformIdentity(parts) ?: return null
+    return buildString(value.length) {
+        for (i in identity.indices) append(parts[i]).append(identity[i].toInt())
+        append(parts.last())
     }
 }

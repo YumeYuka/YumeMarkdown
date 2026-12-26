@@ -46,6 +46,51 @@ class SvgRectAnimationTest {
     }
 
     @Test
+    fun sharedKeysRetainEachCellsBaseValuesAndImplicitEndpoints() {
+        val svg = """
+            <svg viewBox="0 0 32 12"><style>
+            .one{fill:black;animation:none 100ms linear infinite}
+            .two{fill:purple;transform:translate(2px,0px);animation:none 100ms linear infinite}
+            .one.change{animation-name:flash}
+            .two.change{animation-name:flash}
+            @keyframes flash{0%,25%{fill:white}25%{fill:#ff0000}}
+            </style><rect class="one change" width="8" height="8"/>
+            <rect class="two change" x="12" width="8" height="8"/></svg>
+        """.trimIndent()
+        val (first, second) = assertNotNull(assertNotNull(sanitizeSvgDocument(svg)).rectAnimation).rects
+        assertEquals(listOf(0f, .25f, 1f), first.frames.map { it.time })
+        assertEquals(listOf(-1, 0xffff0000.toInt(), 0xff000000.toInt()), first.frames.map { it.argb })
+        assertEquals(listOf(-1, 0xffff0000.toInt(), 0xff800080.toInt()), second.frames.map { it.argb })
+        assertEquals(0xff000000.toInt(), first.baseFrame.argb)
+        assertEquals(0xff800080.toInt(), second.baseFrame.argb)
+        assertEquals(2f, second.baseFrame.dx)
+        assertTrue(second.frames.all { it.dx == 2f })
+    }
+
+    @Test
+    fun sharedScaleTrackStillRequiresAValidOriginForEveryRect() {
+        val extra = """<rect class="bar progress" x="13" width="60" height="12"/>"""
+        val scene = assertNotNull(sanitizeSvgDocument(grid.replace("</svg>", "$extra</svg>")))
+        assertTrue(scene.usesStaticSnapshot)
+    }
+
+    @Test
+    fun sharedTracksStillCountTowardTheExpandedKeyframeBudget() {
+        val keys = (1..32).joinToString(",") { "$it%" }
+        val cell = "<rect class='cell change' width='8' height='8'/>"
+        val svg = """
+            <svg viewBox="0 0 32 12"><style>
+            .cell{fill:black;animation:none 100ms linear infinite}
+            .cell.change{animation-name:flash}
+            @keyframes flash{$keys{fill:white}}
+            </style>${cell.repeat(256)}</svg>
+        """.trimIndent()
+        assertNotNull(assertNotNull(sanitizeSvgDocument(svg)).rectAnimation)
+        val overBudget = svg.replace("</svg>", "$cell</svg>")
+        assertTrue(assertNotNull(sanitizeSvgDocument(overBudget)).usesStaticSnapshot)
+    }
+
+    @Test
     fun unsupportedFeaturesKeepTheEntireAnimationAsANativeSnapshot() {
         for (svg in
             listOf(

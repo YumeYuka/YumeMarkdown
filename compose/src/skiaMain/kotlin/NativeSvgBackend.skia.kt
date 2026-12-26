@@ -30,8 +30,6 @@ import org.jetbrains.skia.impl.use
 import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGResourceProvider
 
-internal actual val useNativeSvgScene: Boolean = false
-
 internal actual fun renderNativeSvg(
     markup: String,
     pixels: SvgPixelSize,

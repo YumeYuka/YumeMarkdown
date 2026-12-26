@@ -34,7 +34,7 @@ class SvgTimelineTest {
         assertFalse("<path" in scene.background)
         assertEquals(2, scene.layers.single().children.size)
         assertEquals(4000L, timeline.durationMillis)
-        assertTrue("opacity:0.0" in timeline.markupAt(200))
+        assertTrue("opacity:1.0" in timeline.markupAt(200))
         val mid = timeline.markupAt(750)
         assertTrue("stroke-dashoffset:325.0" in mid, mid)
         assertTrue("opacity:0.5;transform:translate(-10.0 0.0)" in mid, mid)
@@ -74,7 +74,7 @@ class SvgTimelineTest {
             <mask id="bar"><rect width="300"/></mask><text class="title">中文</text>""",
             )
         val mid = assertNotNull(doc.timeline).markupAt(800)
-        assertTrue("width=\"240.0\"" in mid, mid)
+        assertTrue("width:240.0" in mid, mid)
         assertTrue("font-size:34.0px" in mid, mid)
         assertTrue("font-family: sans-serif" in mid, mid)
         assertTrue("font-weight: 600" in mid, mid)
@@ -98,6 +98,96 @@ class SvgTimelineTest {
                     .timeline,
             )
         }
+    }
+
+    @Test
+    fun cssShorthandSplitsOnlyTopLevelCommasAndLayersByActiveInterval() {
+        val timeline = assertNotNull(svg(
+            """<style>
+            @keyframes fade { from { opacity:0 } to { opacity:1 } }
+            @keyframes overlay { from { opacity:.25 } to { opacity:.75 } }
+            @keyframes shift { from { transform:translateX(0) } to { transform:translateX(16px) } }
+            </style><circle opacity=".125" style="animation:fade 2s linear both, overlay 1s 500ms steps(2, end), shift 2s cubic-bezier(.333333, 0, .666667, 0) both"/>""",
+        ).timeline)
+        assertEquals(2000L, timeline.durationMillis)
+        assertTrue("opacity:0.125" in timeline.markupAt(250))
+        assertTrue("opacity:0.25" in timeline.markupAt(750))
+        val middle = timeline.markupAt(1000)
+        assertTrue("opacity:0.5" in middle, middle)
+        val x = assertNotNull(Regex("""transform:translate\(([^ ]+) """).find(middle)).groupValues[1].toFloat()
+        assertEquals(2f, x, .002f)
+        assertTrue("opacity:0.75" in timeline.markupAt(1500))
+        assertTrue("opacity:1.0" in timeline.markupAt(2500))
+    }
+
+    @Test
+    fun cssLonghandListsCycleAndKeepThePositionsOfMissingAnimations() {
+        val timeline = assertNotNull(svg(
+            """<style>
+            @keyframes fade { from { opacity:0 } to { opacity:1 } }
+            @keyframes shift { from { transform:translateX(0) } to { transform:translateX(8px) } }
+            </style><circle opacity=".25" style="animation-name:fade,none,shift;animation-duration:1s,2s;animation-delay:250ms;animation-timing-function:linear;animation-fill-mode:forwards,both;animation-direction:reverse,normal"/>""",
+        ).timeline)
+        assertEquals(1250L, timeline.durationMillis)
+        assertTrue("opacity:0.25" in timeline.markupAt(100))
+        val middle = timeline.markupAt(500)
+        assertTrue("opacity:0.75" in middle, middle)
+        assertTrue("transform:translate(6.0 0.0)" in middle, middle)
+        assertTrue("opacity:0.0" in timeline.markupAt(1250))
+    }
+
+    @Test
+    fun cssBackwardsFillUsesBeforeSideOfStepsAndStopsAtTheActiveEnd() {
+        val timeline = assertNotNull(svg(
+            """<style>@keyframes reveal { from{opacity:0} to{opacity:1} }</style>
+            <circle opacity=".75" style="animation:reveal 1s 200ms steps(2, start) backwards"/>""",
+        ).timeline)
+        assertTrue("opacity:0.0" in timeline.markupAt(199))
+        assertTrue("opacity:0.5" in timeline.markupAt(200))
+        assertTrue("opacity:1.0" in timeline.markupAt(700))
+        assertTrue("opacity:0.75" in timeline.markupAt(1200))
+    }
+
+    @Test
+    fun smilSplineDiscreteAndPacedUseDifferentSegmentClocks() {
+        val timeline = assertNotNull(svg(
+            """<circle cx="3" cy="7" r="4">
+            <animate attributeName="cx" values="0;80" begin="200ms" dur="1s" calcMode="spline" keySplines=".333333 0 .666667 0" fill="remove"/>
+            <animate attributeName="cy" values="10;20;30" begin="200ms" dur="1s" calcMode="discrete" keyTimes="0;.4;.8" fill="freeze"/>
+            <animate attributeName="r" values="0;25;100" begin="200ms" dur="1s" calcMode="paced" keyTimes="0;.9;1" fill="freeze"/>
+            </circle>""",
+        ).timeline)
+        val before = timeline.markupAt(199)
+        assertTrue("cx=\"3.0\"" in before && "cy=\"7.0\"" in before && "r=\"4.0\"" in before, before)
+        val middle = timeline.markupAt(700)
+        val x = assertNotNull(Regex("""cx="([^"]+)"""").find(middle)).groupValues[1].toFloat()
+        assertEquals(10f, x, .01f)
+        assertTrue("cy=\"20.0\"" in middle, middle)
+        assertTrue("r=\"62.5\"" in timeline.markupAt(825))
+        assertTrue("cy=\"30.0\"" in timeline.markupAt(1000))
+        val after = timeline.markupAt(1200)
+        assertTrue("cx=\"3.0\"" in after && "cy=\"30.0\"" in after && "r=\"100.0\"" in after, after)
+    }
+
+    @Test
+    fun unrepresentablePaintFallbackRetainsTheAuthoredValue() {
+        val timeline = assertNotNull(svg(
+            """<circle r="8" stroke="none"><animate attributeName="stroke" values="#000;#fff" begin="100ms" dur="1s"/></circle>""",
+        ).timeline)
+        assertNull(timeline.scene)
+        assertTrue("stroke=\"none\"" in timeline.markupAt(50))
+        assertTrue("stroke=\"rgb(128,128,128)\"" in timeline.markupAt(600))
+        assertTrue("stroke=\"none\"" in timeline.markupAt(1100))
+    }
+
+    @Test
+    fun smilMotionRepeatsAtItsOwnClockBoundary() {
+        val timeline = assertNotNull(svg(
+            """<circle r="8"><animateMotion path="M0 0 L40 0" dur="1s" repeatCount="indefinite"/></circle>""",
+        ).timeline)
+        assertEquals(Long.MAX_VALUE, timeline.durationMillis)
+        assertTrue("translate(10.0 0.0)" in timeline.markupAt(250))
+        assertEquals(timeline.markupAt(250), timeline.markupAt(1250))
     }
 
     @Test

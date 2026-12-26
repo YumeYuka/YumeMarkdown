@@ -28,6 +28,7 @@ internal constructor(
     val stroke: Int?,
     val strokeWidth: Float,
     val frames: List<SvgRectFrame>,
+    val baseFrame: SvgRectFrame,
 ) {
     /** The caller interpolates between this frame and the next, without allocating per tick. */
     fun frameIndex(t: Float): Int {
@@ -97,18 +98,85 @@ private fun color(value: String, vars: Map<String, String>): Int? {
     }
 }
 
-private fun frame(time: Float, fill: Int, transform: String): SvgRectFrame? {
-    val args = transform.substringAfter('(').removeSuffix(")").split(',')
-    if (transform == "none") return SvgRectFrame(time, fill, 0f, 0f, 1f)
-    if (args.size != 2 || !transform.endsWith(')')) return null
+private data class RectTransform(
+    val dx: Float = 0f,
+    val dy: Float = 0f,
+    val scaleX: Float = 1f,
+    val needsOrigin: Boolean = false,
+) {
+    fun frame(time: Float, fill: Int) = SvgRectFrame(time, fill, dx, dy, scaleX)
+}
+
+private val identityRectTransform = RectTransform()
+
+private fun rectTransform(value: String): RectTransform? {
+    if (value == "none") return identityRectTransform
+    val args = value.substringAfter('(').removeSuffix(")").split(',')
+    if (args.size != 2 || !value.endsWith(')')) return null
     val a = args[0].trim().coord() ?: return null
     val b = args[1].trim().coord() ?: return null
     return when {
-        transform.startsWith("translate(") -> SvgRectFrame(time, fill, a, b, 1f)
-        transform.startsWith("scale(") && b == 1f && a in 0f..1f ->
-            SvgRectFrame(time, fill, 0f, 0f, a)
+        value.startsWith("translate(") -> RectTransform(dx = a, dy = b)
+        value.startsWith("scale(") && b == 1f && a in 0f..1f ->
+            RectTransform(scaleX = a, needsOrigin = true)
         else -> null
     }
+}
+
+private class RectKey(val percent: Float, val fill: Int?, val transform: RectTransform?)
+
+private class RectFrames(
+    val base: SvgRectFrame,
+    val frames: List<SvgRectFrame>,
+    val needsOrigin: Boolean = false,
+)
+
+private class RectTrack(private val keys: List<RectKey>) {
+    val keyCount: Int get() = keys.size
+    private val resolved = mutableMapOf<Pair<Int, RectTransform>, RectFrames>()
+
+    fun resolve(fill: Int, transform: RectTransform): RectFrames =
+        resolved.getOrPut(fill to transform) {
+            val base = transform.frame(0f, fill)
+            val frames = mutableMapOf(0f to base, 100f to transform.frame(1f, fill))
+            var needsOrigin = false
+            for (key in keys) {
+                val move = key.transform ?: transform
+                needsOrigin = needsOrigin || move.needsOrigin
+                frames[key.percent] = move.frame(key.percent / 100f, key.fill ?: fill)
+            }
+            RectFrames(base, frames.values.sortedBy { it.time }, needsOrigin)
+        }
+}
+
+private fun rectTrack(body: String, vars: Map<String, String>, limit: Int): RectTrack? {
+    val keys = mutableListOf<RectKey>()
+    for ((times, rule) in svgCssBlocks(body)) {
+        val props = rule.declarations()
+        if (props.size != 1) return null
+        val fill: Int?
+        val transform: RectTransform?
+        val (property, value) = props.entries.single()
+        when (property) {
+            "fill" -> {
+                fill = color(value, vars) ?: return null
+                transform = null
+            }
+            "transform" -> {
+                fill = null
+                transform = rectTransform(value) ?: return null
+            }
+            else -> return null
+        }
+        for (key in times.split(',')) {
+            if (keys.size >= limit) return null
+            val percent = key.trim()
+            if (!percent.endsWith('%')) return null
+            val time = percent.dropLast(1).toFloatOrNull()?.takeIf { it in 0f..100f } ?: return null
+            keys += RectKey(time, fill, transform)
+        }
+    }
+    return RectTrack(keys)
 }
 
 /** Only accept the complete supported subset. Other selectors, timings or geometry stay intact. */
@@ -152,6 +220,8 @@ internal fun nativeRectAnimation(root: Element, viewport: SvgViewBox?): SvgRectA
         }
     }
     val vars = styles[":root"].orEmpty()
+    val parsedTracks = mutableMapOf<String, RectTrack>()
+    val staticFrames = mutableMapOf<Pair<Int, RectTransform>, RectFrames>()
     var duration = 0L
     var remaining = 8192
     val rects = mutableListOf<SvgAnimatedRect>()
@@ -186,39 +256,32 @@ internal fun nativeRectAnimation(root: Element, viewport: SvgViewBox?): SvgRectA
         val fill = color(style["fill"] ?: return null, vars) ?: return null
         val stroke = style["stroke"]?.let { color(it, vars) ?: return null }
         val strokeWidth = dimension("stroke-width", "1")?.takeIf { it in 0f..64f } ?: return null
-        val transform = style["transform"] ?: "none"
-        val initial = frame(0f, fill, transform) ?: return null
-        val frames = mutableMapOf(0f to initial)
-        style["animation-name"]?.let { name ->
-            val body = tracks[name] ?: return null
-            if (body.length > remaining * 128) return null
-            frames[100f] = frame(1f, fill, transform) ?: return null
-            for ((times, rule) in svgCssBlocks(body)) {
-                val props = rule.declarations()
-                if (props.size != 1 || props.keys.single() !in setOf("fill", "transform"))
-                    return null
-                val tint = props["fill"]?.let { color(it, vars) ?: return null } ?: fill
-                val move = props["transform"] ?: transform
-                if (move.startsWith("scale(")) {
-                    val origin = style["transform-origin"]?.split(' ') ?: return null
-                    if (
-                        stroke != null ||
-                            origin.size != 2 ||
-                            origin[0].coord() != x ||
-                            origin[1].coord() != 0f
-                    )
-                        return null
+        val transform = rectTransform(style["transform"] ?: "none") ?: return null
+        val name = style["animation-name"]
+        val track =
+            if (name == null) {
+                staticFrames.getOrPut(fill to transform) {
+                    val base = transform.frame(0f, fill)
+                    RectFrames(base, listOf(base))
                 }
-                for (key in times.split(',')) {
-                    if (--remaining < 0) return null
-                    val percent = key.trim()
-                    if (!percent.endsWith('%')) return null
-                    val t =
-                        percent.dropLast(1).toFloatOrNull()?.takeIf { it in 0f..100f }
-                            ?: return null
-                    frames[t] = frame(t / 100f, tint, move) ?: return null
-                }
+            } else {
+                val body = tracks[name] ?: return null
+                if (body.length > remaining * 128) return null
+                val parsed =
+                    parsedTracks[name]
+                        ?: (rectTrack(body, vars, remaining) ?: return null).also {
+                            parsedTracks[name] = it
+                        }
+                // Sharing compiled tracks must not relax the total expanded-key budget.
+                remaining -= parsed.keyCount
+                if (remaining < 0) return null
+                parsed.resolve(fill, transform)
             }
+        if (track.needsOrigin) {
+            val origin = style["transform-origin"]?.split(' ') ?: return null
+            if (
+                stroke != null || origin.size != 2 || origin[0].coord() != x || origin[1].coord() != 0f
+            ) return null
         }
         rects +=
             SvgAnimatedRect(
@@ -230,7 +293,8 @@ internal fun nativeRectAnimation(root: Element, viewport: SvgViewBox?): SvgRectA
                 ry,
                 stroke,
                 strokeWidth,
-                frames.values.sortedBy { it.time },
+                track.frames,
+                track.base,
             )
     }
     return if (rects.any { it.frames.size > 1 }) SvgRectAnimation(viewport, duration, rects)

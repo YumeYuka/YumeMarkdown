@@ -24,8 +24,6 @@ import java.nio.ByteBuffer
 import kotlin.math.ceil
 import moe.yumeyuka.markdown.core.SvgViewBox
 
-internal actual val useNativeSvgScene: Boolean = true
-
 internal actual fun renderNativeSvg(
     markup: String,
     pixels: SvgPixelSize,
