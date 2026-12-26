@@ -132,7 +132,7 @@ The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Com
 
 - Select **Source** to edit. Wide windows show a live preview beside the editor. On a phone, tap **Preview** to see your changes.
 - Switch between **GFM**, **CommonMark**, and **HTML** without changing the source. Each example keeps its own draft and parser selection. **Reset** restores only the current example.
-- Compare GitHub and Material 3 styling and toggle dark mode independently. The examples use local documents; editing does not send text to a server.
+- Switch between GitHub light and dark mode. Check or uncheck tasks in **Discussion** or another GFM preview to update `[ ]` and `[x]` in the source. Changes stay in the local draft and are never sent to GitHub.
 
 Building from source requires JDK 21 and Android SDK Platform 37.2. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties` at the repository root. JS and Wasm tasks also require Node.js 24 and npm. Run commands from the YumeMarkdown root; on Windows use `gradlew.bat` instead of `./gradlew`.
 

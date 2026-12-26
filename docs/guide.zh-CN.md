@@ -132,7 +132,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 - 点击 **Source** 编辑源码。宽窗口在右侧实时预览，手机上点击 **Preview** 查看结果。
 - 切换 **GFM**、**CommonMark** 和 **HTML** 不会更改源码。各示例分别保留草稿和解析模式，**Reset** 只重置当前示例。
-- 可对比 GitHub 与 Material 3 样式，独立切换深色模式。示例使用本地文档，编辑时不会把内容发给服务器。
+- 示例使用 GitHub 明暗主题。在 **Discussion** 等 GFM 预览中勾选或取消勾选任务，源码中的 `[ ]` 和 `[x]` 会同步更新。修改只保存在本地草稿中，不会提交到 GitHub。
 
 从源码构建需要 JDK 21 和 Android SDK Platform 37.2。通过 `ANDROID_HOME` 或仓库根目录 `local.properties` 中的 `sdk.dir` 指定 SDK 路径。JS 和 Wasm 任务还需要 Node.js 24 与 npm。请在 YumeMarkdown 根目录运行以下命令；Windows 上用 `gradlew.bat` 替代 `./gradlew`。
 

@@ -7,6 +7,7 @@
 
 package moe.yumeyuka.markdown.sample
 
+import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.DocumentParser
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 
@@ -43,6 +44,11 @@ internal enum class DemoPage(
     ;
 
     val source: String by lazy(sourceContent)
+}
+
+internal fun String.withTaskChecked(document: Document, position: Int, checked: Boolean): String {
+    val offset = document.taskMarkerOffsets[position]
+    return replaceRange(offset, offset + 1, if (checked) "x" else " ")
 }
 
 private fun overviewSource() = """
@@ -179,6 +185,12 @@ private fun discussionSource() = """
 
     Thanks, @mira-field. The ferry crew confirmed that a delayed reading looks too much like a fresh one.
     The label change from #38 is ready to test at North Pier.
+
+    ## Acceptance checklist
+
+    - [x] Confirm the delay with the ferry crew.
+    - [ ] Test the new labels at North Pier.
+    - [ ] Check the offline state on the handheld display.
 
     | State | Proposed token | Companion label |
     | :--- | :--- | :--- |

@@ -93,8 +93,26 @@ object MarkdownParser {
         ).buildMarkdownTreeFromString(source as CharSequence)
         budget.checkTree(tree)
         // Inert intermediate markup goes through the same URL, HTML and SVG policies as server HTML.
-        val html = generateMarkdownHtml(source, tree, descriptor, options, github, mayHaveFootnotes)
-        return if (github) GithubHtmlParser.parseMarkdown(html, options) else GithubHtmlParser.parse(html, options)
+        val markers = mutableListOf<Int>()
+        val html = generateMarkdownHtml(source, tree, descriptor, options, github, mayHaveFootnotes, markers)
+        if (!github) return GithubHtmlParser.parse(html, options)
+        val document = GithubHtmlParser.parseMarkdown(html, options)
+        // Raw HTML can introduce extra checkboxes. Never apply a mismatched ordinal to Markdown.
+        if (markers.isEmpty() || markers.size != document.taskCount) return document
+        if (source.length != markdown.length) {
+            // Restore CRLF offsets in source order, even when footnotes render out of order.
+            var extra = 0
+            var crlf = markdown.indexOf("\r\n")
+            val order = if (mayHaveFootnotes) markers.indices.sortedBy { markers[it] } else markers.indices
+            for (index in order) {
+                while (crlf >= 0 && crlf < markers[index] + extra) {
+                    extra++
+                    crlf = markdown.indexOf("\r\n", crlf + 2)
+                }
+                markers[index] += extra
+            }
+        }
+        return document.copy(taskMarkerOffsets = freeze(markers))
     }
 }
 

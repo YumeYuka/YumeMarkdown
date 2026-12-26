@@ -54,6 +54,8 @@ internal constructor(
     val taskCount: Int,
     val diagnostics: List<HtmlDiagnostic>,
     val hasRemoteImages: Boolean,
+    /** Index of the space or x in each GFM task marker, by [HtmlTask.position]. Empty for unmapped tasks. */
+    val taskMarkerOffsets: List<Int> = emptyList(),
 ) {
     /** 与官方锚点行为一致：只解码一次，并兼容 user-content 前缀。 */
     fun resolveAnchor(raw: String): HtmlAnchor? {

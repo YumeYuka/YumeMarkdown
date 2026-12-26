@@ -100,6 +100,20 @@ class DemoPageTest {
     }
 
     @Test
+    fun checkingAnIssueTaskEditsOnlyThatMarkerAndCanBeUndone() {
+        val page = DemoPage.Discussion
+        val source = "```\n- [ ] not a task\n```\n\n" + page.source
+        val document = page.parser.parse(source, page.options)
+        val tasks = document.elements().mapNotNull { it.semantic.task }
+        assertEquals(listOf(true, false, false), tasks.map { it.checked })
+        val edited = source.withTaskChecked(document, tasks[1].position, true)
+        assertEquals(source.replace("[ ] Test the new labels", "[x] Test the new labels"), edited)
+        val preview = page.parser.parse(edited, page.options)
+        assertEquals(listOf(true, true, false), preview.elements().mapNotNull { it.semantic.task?.checked })
+        assertEquals(source, edited.withTaskChecked(preview, tasks[1].position, false))
+    }
+
+    @Test
     fun codeKeepsTheDiffLanguageAndBothVersionsOfTheLine() {
         val code = DemoPage.Code.parse().elements().filter { it.tag == "code" }
         val kotlin = code.single { it.hasClass("language-kotlin") }.textContent()

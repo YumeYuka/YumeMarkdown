@@ -34,6 +34,7 @@ class MarkdownParserTest {
         val elements = gfm.elements()
         assertEquals("3", elements.first { it.tag == "ol" }.attr("start"))
         assertEquals(2, gfm.taskCount)
+        assertEquals(listOf(markdown.indexOf("[X]") + 1, markdown.indexOf("[ ]") + 1), gfm.taskMarkerOffsets)
         assertEquals(
             listOf(HtmlTask(0, checked = true, disabled = true), HtmlTask(1, checked = false, disabled = true)),
             elements.mapNotNull { it.semantic.task },
@@ -52,6 +53,34 @@ class MarkdownParserTest {
         assertEquals(0, commonMark.taskCount)
         assertTrue(commonMark.plainText.contains("[X] shipped"))
         assertTrue(commonMark.elements().none { it.tag == "table" || it.tag == "a" })
+    }
+
+    @Test
+    fun taskMarkersFollowRenderedTasksNotCodeOrFootnoteSourceOrder() {
+        val source = """
+            See the note[^note].
+
+            [^note]: A checklist
+
+                - [ ] in the note
+
+            ```
+            - [ ] example
+            ```
+
+            - [x] in the body
+        """.trimIndent().replace("\n", "\r\n")
+        val document = MarkdownParser.parse(source)
+        assertEquals(listOf(source.indexOf("[x]") + 1, source.indexOf("[ ]") + 1), document.taskMarkerOffsets)
+        assertEquals(listOf(true, false), document.elements().mapNotNull { it.semantic.task?.checked })
+    }
+
+    @Test
+    fun mixedHtmlCheckboxesCannotShiftMarkdownEditsOntoAnotherTask() {
+        val source = "<input type=\"checkbox\" class=\"task-list-item-checkbox\">\n\n- [ ] first"
+        val document = MarkdownParser.parse(source)
+        assertEquals(2, document.taskCount)
+        assertTrue(document.taskMarkerOffsets.isEmpty())
     }
 
     @Test

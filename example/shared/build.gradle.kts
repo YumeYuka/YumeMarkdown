@@ -31,7 +31,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.compose)
-            implementation(projects.material3)
             implementation(libs.compose.material3)
         }
         commonTest.dependencies { implementation(kotlin("test")) }

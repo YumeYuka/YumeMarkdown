@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,8 +60,9 @@ import androidx.compose.ui.unit.dp
 import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.LazyMarkdown
 import moe.yumeyuka.markdown.compose.MarkdownDefaults
+import moe.yumeyuka.markdown.compose.MarkdownState
+import moe.yumeyuka.markdown.compose.rememberMarkdownDocument
 import moe.yumeyuka.markdown.core.DocumentParser
-import moe.yumeyuka.markdown.material3.material3HtmlStyles
 
 private val formats = linkedMapOf(
     "GFM" to DocumentParser.Gfm,
@@ -68,20 +70,29 @@ private val formats = linkedMapOf(
     "HTML" to DocumentParser.Html,
 )
 private val formatNames = formats.keys.toList()
-private val themes = listOf("GitHub", "Material 3")
 private val pageTitles = DemoPage.entries.map { it.title }
 
 @Composable
 fun Sample() {
     val systemDark = isSystemInDarkTheme()
     var dark by rememberSaveable { mutableStateOf(systemDark) }
-    var material by rememberSaveable { mutableStateOf(false) }
     var pageName by rememberSaveable { mutableStateOf(DemoPage.Overview.name) }
     val page = DemoPage.valueOf(pageName)
     val documents = rememberSaveableStateHolder()
-    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-        val style = if (material) material3HtmlStyles() else MarkdownDefaults.style(dark)
-        Surface(color = style.palette.background, contentColor = style.palette.textPrimary) {
+    val style = MarkdownDefaults.style(dark)
+    val colors = style.palette
+    val scheme = remember(colors) {
+        (if (dark) darkColorScheme() else lightColorScheme()).copy(
+            primary = colors.link,
+            surface = colors.background,
+            surfaceContainer = colors.codeBackground,
+            onSurface = colors.textPrimary,
+            onSurfaceVariant = colors.textSecondary,
+            outline = colors.border,
+        )
+    }
+    MaterialTheme(colorScheme = scheme) {
+        Surface(color = colors.background, contentColor = colors.textPrimary) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 val wide = maxWidth >= 880.dp
                 Column(Modifier.fillMaxSize()) {
@@ -97,9 +108,6 @@ fun Sample() {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Picker("Theme", if (material) "Material 3" else "GitHub", themes) {
-                            material = it == "Material 3"
-                        }
                         DarkModeToggle(dark) { dark = it }
                     }
                     if (wide) {
@@ -139,6 +147,8 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
     var split by rememberSaveable { mutableStateOf(page != DemoPage.LongRead && page != DemoPage.Profile) }
     val showSource = if (wide) split else showEditor
     val source = draft ?: page.source
+    val listState = rememberLazyListState()
+    val editSource: (String) -> Unit = { draft = it.takeUnless { value -> value == page.source } }
     val colors = style.palette
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -178,7 +188,7 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                     }
                     OutlinedTextField(
                         value = source,
-                        onValueChange = { draft = it.takeUnless { value -> value == page.source } },
+                        onValueChange = editSource,
                         modifier = Modifier.fillMaxSize().padding(bottom = 12.dp)
                             .semantics { contentDescription = "Document source" },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -191,14 +201,26 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                     if (source.isBlank()) {
                         Text("The document is empty. Edit the source to add content.", Modifier.padding(24.dp))
                     } else {
-                        LazyMarkdown(
-                            content = source,
-                            style = style,
-                            parser = formats.getValue(format),
-                            options = page.options,
-                            modifier = Modifier.widthIn(max = 920.dp),
-                            contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
-                        )
+                        when (val state = rememberMarkdownDocument(source, formats.getValue(format), page.options)) {
+                            MarkdownState.Loading -> Unit
+                            is MarkdownState.Failed -> Text(style.strings.renderingFailed, Modifier.padding(24.dp))
+                            is MarkdownState.Ready -> {
+                                val document = state.document
+                                val actions = MarkdownDefaults.actions()
+                                LazyMarkdown(
+                                    document = document,
+                                    style = style,
+                                    actions = if (document.taskMarkerOffsets.isEmpty()) actions else actions.copy(
+                                        onTaskChanged = { position, checked ->
+                                            editSource(source.withTaskChecked(document, position, checked))
+                                        },
+                                    ),
+                                    modifier = Modifier.widthIn(max = 920.dp),
+                                    listState = listState,
+                                    contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

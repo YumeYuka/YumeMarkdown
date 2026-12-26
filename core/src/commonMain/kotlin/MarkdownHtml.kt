@@ -32,6 +32,7 @@ internal fun generateMarkdownHtml(
     options: HtmlParseOptions,
     github: Boolean,
     mayHaveFootnotes: Boolean,
+    taskMarkerOffsets: MutableList<Int>,
 ): String {
     val links = LinkMap.buildLinkMap(root, source)
     val providers = descriptor.createHtmlGeneratingProviders(links, null).toMutableMap()
@@ -103,6 +104,8 @@ internal fun generateMarkdownHtml(
         providers[MarkdownElementTypes.LIST_ITEM] = object : GeneratingProvider {
             override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
                 val checkbox = node.findChildOfType(GFMTokenTypes.CHECK_BOX)
+                // Follow rendering order: unused footnotes are skipped and referenced ones move to the end.
+                if (checkbox != null) taskMarkerOffsets.add(checkbox.startOffset + 1)
                 if (checkbox == null || node.children.any { it !is LeafASTNode }) {
                     listItem.processNode(visitor, text, node)
                     return
