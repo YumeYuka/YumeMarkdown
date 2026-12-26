@@ -714,8 +714,6 @@ internal fun cleanStyle(raw: String, svg: Boolean = false, keyframe: Boolean = f
 internal fun isSafeSvgPresentationValue(value: String): Boolean =
     isSafePresentationValue(value) && !SvgCssUrl.containsMatchIn(value)
 
-internal fun isSafeSvgDataImage(value: String): Boolean = isSafeSvgEmbeddedImage(value)
-
 private const val MaxPresentationLength = 4096
 
 private fun isSafePresentationValue(value: String): Boolean =
@@ -729,7 +727,7 @@ private val UnsafePresentationSyntax =
     Regex("(?:expression\\s*\\(|javascript:|https?:|file:|content:|data:)", RegexOption.IGNORE_CASE)
 
 /** Both inline HTML SVGs and standalone SVGs use this attribute and security policy. */
-internal fun sanitizeSvgAttributes(element: Element) {
+internal fun sanitizeSvgAttributes(element: Element, allowSvgImages: Boolean = true) {
     val tag = element.normalName()
     element.tagName(SvgTags[tag] ?: tag)
     element.attributes().asList().forEach { attribute ->
@@ -756,9 +754,12 @@ internal fun sanitizeSvgAttributes(element: Element) {
                     value = cleanStyle(value, svg = true)
                     value.isNotEmpty()
                 }
-                name == "href" || name == "xlink:href" ->
-                    if (tag == "image") isSafeSvgEmbeddedImage(value)
-                    else value.matches(SvgFragment)
+                name == "href" || name == "xlink:href" -> {
+                    if (tag == "image") {
+                        value = safeSvgImageUri(value, allowSvgImages).orEmpty()
+                        value.isNotEmpty()
+                    } else value.matches(SvgFragment)
+                }
                 name in SvgAnimationValueAttributes && isSvgAnimationElement(tag) -> {
                     val safe = isSafeSvgAnimationValue(name, value)
                     if (safe && name == "attributename") value = canonicalAttribute(value)
@@ -809,16 +810,18 @@ private val SvgCommonAttributes =
 private val SvgFragment = Regex("#[-A-Za-z0-9_.:]+")
 private val SvgEmbeddedImage =
     Regex(
-        "^data:image/(?:svg\\+xml|png|jpe?g|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$",
+        "^data:image/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$",
         RegexOption.IGNORE_CASE,
     )
 private const val MaxEmbeddedSvgImageLength = 1_000_000
 
-/** 徽标常把 logo 以 data URI 嵌进 `<image>`；只放行可内联解码的位图/嵌套 SVG。 */
-private fun isSafeSvgEmbeddedImage(value: String): Boolean {
-    if (value.length > MaxEmbeddedSvgImageLength) return false
-    val payload = SvgEmbeddedImage.matchEntire(value.trim())?.groupValues?.get(1) ?: return false
-    return payload.length % 4 == 0
+internal fun safeSvgImageUri(value: String, allowSvgImages: Boolean): String? {
+    if (value.length > MaxEmbeddedSvgImageLength) return null
+    val uri = value.trim()
+    if (allowSvgImages && uri.startsWith("data:image/svg+xml", ignoreCase = true))
+        return sanitizeEmbeddedSvg(uri)?.takeIf { it.length <= MaxEmbeddedSvgImageLength }
+    val payload = SvgEmbeddedImage.matchEntire(uri)?.groupValues?.get(1) ?: return null
+    return uri.takeIf { payload.length % 4 == 0 }
 }
 
 private val SvgElementTags =

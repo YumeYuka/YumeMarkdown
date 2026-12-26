@@ -11,6 +11,7 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
+import kotlin.io.encoding.Base64
 
 private const val MaxSvgBytes = 1_000_000
 private const val MaxEmbeddedFontBytes = 262_144
@@ -31,8 +32,7 @@ private fun bindMissingXlinkNamespace(xml: String): String {
     return SvgOpenTagPattern.replaceFirst(xml, "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"")
 }
 
-/** Validates, sanitizes, classifies, and extracts the intrinsic metadata for one SVG source. */
-fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
+private fun parseSvgRoot(source: String): Element? {
     val trimmed = source.removePrefix("\uFEFF")
     if (
         trimmed.isBlank() ||
@@ -49,6 +49,34 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     val root =
         document.children().singleOrNull()?.takeIf { it.normalName() == "svg" } ?: return null
     if (!validateSvgTree(root)) return null
+    return root
+}
+
+/** A badge logo is a separate document, not markup that can inherit or affect the badge. */
+internal fun sanitizeEmbeddedSvg(uri: String): String? {
+    val comma = uri.indexOf(',')
+    if (comma < 0) return null
+    val xml = when (uri.substring(0, comma).lowercase()) {
+        "data:image/svg+xml;base64" -> try {
+            Base64.decode(uri, comma + 1).decodeToString()
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        "data:image/svg+xml", "data:image/svg+xml;utf8", "data:image/svg+xml;charset=utf-8" ->
+            decodeHtmlAnchor(uri.substring(comma + 1))
+        else -> return null
+    }
+    val root = parseSvgRoot(xml) ?: return null
+    val session = SvgSanitizeSession(allowSvgImages = false)
+    session.sanitizeSubtree(root)
+    root.attr("xmlns", "http://www.w3.org/2000/svg")
+    val markup = if (session.hasDynamicFeatures) nativeSvgSnapshot(root) else root.outerHtml()
+    return "data:image/svg+xml;base64," + Base64.encode(markup.encodeToByteArray())
+}
+
+/** Validates, sanitizes, classifies, and extracts the intrinsic metadata for one SVG source. */
+fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
+    val root = parseSvgRoot(source) ?: return null
     val session = SvgSanitizeSession()
     session.sanitizeSubtree(root)
     root.attr("xmlns", "http://www.w3.org/2000/svg")
@@ -85,7 +113,7 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     )
 }
 
-private class SvgSanitizeSession {
+private class SvgSanitizeSession(private val allowSvgImages: Boolean = true) {
     var hasDynamicFeatures = false
 
     fun sanitizeSubtree(root: Element) {
@@ -110,7 +138,7 @@ private class SvgSanitizeSession {
                 element.remove()
                 continue
             }
-            sanitizeSvgAttributes(element)
+            sanitizeSvgAttributes(element, allowSvgImages)
             if (tag == "style") {
                 val cleaned = sanitizeCss(element.wholeText())
                 if (cleaned.isBlank()) element.remove() else element.text(cleaned)
@@ -136,7 +164,7 @@ private class SvgSanitizeSession {
                 continue
             }
             if (tag == "style") {
-                sanitizeForeignHtmlAttributes(element)
+                sanitizeForeignHtmlAttributes(element, allowSvgImages)
                 val cleaned = sanitizeCss(element.wholeText())
                 if (cleaned.isBlank()) element.remove() else element.text(cleaned)
                 continue
@@ -151,7 +179,7 @@ private class SvgSanitizeSession {
                 element.remove()
                 continue
             }
-            sanitizeForeignHtmlAttributes(element)
+            sanitizeForeignHtmlAttributes(element, allowSvgImages)
             if (hasDynamicStyle(element.attr("style"))) {
                 hasDynamicFeatures = true
             }
@@ -219,7 +247,7 @@ private class SvgSanitizeSession {
     }
 }
 
-private fun sanitizeForeignHtmlAttributes(element: Element) {
+private fun sanitizeForeignHtmlAttributes(element: Element, allowSvgImages: Boolean) {
     val tag = element.normalName()
     element.attributes().asList().forEach { attribute ->
         val name = attribute.key.lowercase()
@@ -236,7 +264,10 @@ private fun sanitizeForeignHtmlAttributes(element: Element) {
                     value = cleanStyle(value, svg = true)
                     value.isNotEmpty()
                 }
-                name == "src" -> tag == "img" && isSafeSvgDataImage(value)
+                name == "src" -> {
+                    value = if (tag == "img") safeSvgImageUri(value, allowSvgImages).orEmpty() else ""
+                    value.isNotEmpty()
+                }
                 else -> isSafeSvgPresentationValue(value)
             }
         element.removeAttr(attribute.key)

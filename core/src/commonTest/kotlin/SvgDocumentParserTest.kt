@@ -7,6 +7,7 @@
 
 package moe.yumeyuka.markdown.core
 
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,6 +16,32 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SvgDocumentParserTest {
+    @Test
+    fun embeddedBadgeSvgIsSanitizedBeforeEncodingAndCannotLoadAnotherSvg() {
+        val other = Base64.encode("<svg><circle r='4'/></svg>".encodeToByteArray())
+        val icon = """<svg viewBox='0 0 24 24' onload='bad()'><script>bad()</script><path d='M0 0H24V24Z'/><image href='https://bad.test'/><image href='data:image/svg+xml;base64,$other'/></svg>"""
+        val xml = icon.replace("<", "&lt;").replace(">", "&gt;")
+        val escaped = icon.replace("<", "%3C").replace(">", "%3E")
+        for (uri in listOf(";utf8,$xml", ";charset=utf-8,$escaped", ";base64,${Base64.encode(icon.encodeToByteArray())}")) {
+            val source = """<svg><image href="data:image/svg+xml$uri"/></svg>"""
+            val doc = assertNotNull(sanitizeSvgDocument(source))
+            val payload = doc.markup.substringAfter("data:image/svg+xml;base64,", "").substringBefore('"')
+            val clean = Base64.decode(payload).decodeToString()
+            assertTrue("M0 0H24V24Z" in clean, clean)
+            assertFalse("bad" in clean || "script" in clean || "href" in clean, clean)
+            assertEquals(doc.markup, assertNotNull(sanitizeSvgDocument(doc.markup)).markup)
+        }
+    }
+
+    @Test
+    fun malformedBadgeImagesDoNotDiscardTheOuterBadge() {
+        for (uri in listOf(";utf8,not-an-svg", ";base64,AAAA", ";base64,!", ";charset=unknown,%3Csvg/%3E")) {
+            val doc = assertNotNull(sanitizeSvgDocument("""<svg><image href="data:image/svg+xml$uri"/><text>Go</text></svg>"""))
+            assertFalse("href" in doc.markup, doc.markup)
+            assertTrue(">Go<" in doc.markup)
+        }
+    }
+
     @Test
     fun linkedSponsorImagesKeepTheirGraphicsButNotTheLink() {
         val images =

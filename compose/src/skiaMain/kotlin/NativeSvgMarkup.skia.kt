@@ -11,12 +11,16 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.parser.Parser
 import com.fleeksoft.ksoup.select.Selector
+import kotlin.io.encoding.Base64
 import okio.ByteString.Companion.decodeBase64
 import org.jetbrains.skia.Data
+import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 import org.jetbrains.skia.paragraph.TypefaceFontProvider
+import org.jetbrains.skia.svg.SVGLengthContext
 
 private const val XlinkNamespace = "http://www.w3.org/1999/xlink"
 private val geometry = setOf("width", "height", "x", "y", "cx", "cy", "r", "rx", "ry", "x1", "x2", "y1", "y2", "dx", "dy", "points", "offset")
@@ -68,8 +72,9 @@ internal class SkiaSvgMarkup(
 }
 
 /** SVGDOM parses presentation attributes, but does not apply SVG stylesheets. */
-internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean): SkiaSvgMarkup {
-    if ("<style" !in markup && " style=" !in markup && " href=" !in markup && " font-family=" !in markup)
+internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean, imageScale: Float): SkiaSvgMarkup {
+    if ("<style" !in markup && " style=" !in markup && " href=" !in markup && " font-family=" !in markup &&
+        EmbeddedSvgPrefix !in markup)
         return SkiaSvgMarkup(markup)
     val document = Ksoup.parse(markup, Parser.xmlParser())
     document.outputSettings().prettyPrint(false)
@@ -118,6 +123,7 @@ internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean): SkiaSvgMa
     }
     val families = mutableSetOf<String>()
     val variables = mutableMapOf<Element, Map<String, CssValue>>()
+    var remainingImagePixels = 2048 * 2048
     for (element in elements) {
         if (element.normalName() == "style") continue
         if (element.hasAttr("href")) {
@@ -154,6 +160,19 @@ internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean): SkiaSvgMa
                 if (resolved.isNotEmpty()) element.attr(name, resolved)
             }
         }
+        if (imageScale > 0 && element.normalName() == "image" && remainingImagePixels > 0) {
+            val uri = element.attr("xlink:href")
+            if (uri.startsWith(EmbeddedSvgPrefix)) {
+                val width = element.attr("width").removeSuffix("px").toFloatOrNull() ?: continue
+                val height = element.attr("height").removeSuffix("px").toFloatOrNull() ?: continue
+                if (width !in Float.MIN_VALUE..Float.MAX_VALUE || height !in Float.MIN_VALUE..Float.MAX_VALUE) continue
+                val size = svgPixelSize(width, height, imageScale)
+                if (size.width * size.height > remainingImagePixels) continue
+                remainingImagePixels -= size.width * size.height
+                val png = embeddedSvgPng(uri, width, height, size) ?: continue
+                element.removeAttr("href").attr("xlink:href", png)
+            }
+        }
         if (element.hasAttr("font-family")) {
             val family = element.attr("font-family").substringBefore(',').trim(' ', '\'', '"')
             if (family.isNotEmpty()) {
@@ -164,6 +183,30 @@ internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean): SkiaSvgMa
     }
     if (hasXlink) root.attr("xmlns:xlink", XlinkNamespace)
     return SkiaSvgMarkup(root.outerHtml(), fonts, families)
+}
+
+private const val EmbeddedSvgPrefix = "data:image/svg+xml;base64,"
+
+// Skia's data URI provider decodes bitmaps, not SVG. Keep the sanitized child in its own
+// document so its CSS and IDs cannot collide with the parent; Skia still places and clips it.
+private fun embeddedSvgPng(uri: String, width: Float, height: Float, size: SvgPixelSize): String? {
+    val xml = Base64.decode(uri, EmbeddedSvgPrefix.length).decodeToString()
+    val svg = prepareSkiaSvg(xml, sampledGeometry = false, imageScale = 0f)
+    return withSkiaSvg(svg, width, height) { dom ->
+        val intrinsic = dom.root?.use { it.getIntrinsicSize(SVGLengthContext(width, height, 96f)) }
+        val w = intrinsic?.x?.takeIf { it > 0f && it.isFinite() } ?: width
+        val h = intrinsic?.y?.takeIf { it > 0f && it.isFinite() } ?: height
+        val fitted = svgPixelSize(w, h, minOf(size.width / w, size.height / h))
+        Surface.makeRasterN32Premul(fitted.width, fitted.height).use { surface ->
+            surface.canvas.scale(fitted.width / w, fitted.height / h)
+            dom.render(surface.canvas)
+            surface.makeImageSnapshot().use { image ->
+                image.encodeToData(EncodedImageFormat.PNG)?.use { data ->
+                    "data:image/png;base64," + Base64.encode(data.bytes)
+                }
+            }
+        }
+    }
 }
 
 private data class CssValue(val value: String, val specificity: Int, val important: Boolean)

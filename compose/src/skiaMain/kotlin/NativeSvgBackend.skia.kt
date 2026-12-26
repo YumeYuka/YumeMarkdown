@@ -37,7 +37,8 @@ internal actual fun renderNativeSvg(
     sampledGeometry: Boolean,
 ): ImageBitmap? {
     val (width, height) = dimensions
-    return withSkiaSvg(prepareSkiaSvg(markup, sampledGeometry), width, height) { dom ->
+    val scale = maxOf(pixels.width / width, pixels.height / height)
+    return withSkiaSvg(prepareSkiaSvg(markup, sampledGeometry, scale), width, height) { dom ->
         val bitmap = Bitmap()
         var retained = false
         try {
