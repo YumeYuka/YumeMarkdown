@@ -44,7 +44,7 @@ data class MermaidDiagram(val direction: Direction, val nodes: List<Node>, val e
 private val graphHeader = Regex("(?:graph|flowchart)(?:\\s+(LR|RL|TD|TB|BT))?")
 private const val ID = """[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*"""
 private val graphId = Regex(ID)
-private val subgraph = Regex("""subgraph\s+(?:($ID)\s*\[([^\[\]]+)]|([^\[\]]+))""")
+private val subgraph = Regex("""subgraph\s+(?:($ID)\s*\[([^\[\]]+)\]|([^\[\]]+))""")
 private val reserved = setOf("end", "subgraph", "style", "click", "classDef", "class", "direction", "linkStyle")
 private val lineBreak = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 private fun String.label() = trim().removeSurrounding("\"").replace(lineBreak, "\n")
