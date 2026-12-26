@@ -82,3 +82,7 @@ Windows 使用 `gradlew.bat`。macOS 上执行 `./gradlew :sample:linkDebugFrame
 ## 回归验证
 
 在 [Yumehub](https://github.com/YumeYuka/Yumehub) 中运行 `:feature:markdown:testDebugUnitTest`。在 Android 设备上运行宿主的 `NativeMarkdownSvgRenderingTest` 和 `NativeMarkdownBlocksTest`，检查动画进度、暂停续播、静态文字、代码换行与表格滚动。性能复测见 [Android 阅读性能测试](https://github.com/YumeYuka/Yumehub/blob/Moe/benchmark/README.md)。
+
+## 许可证
+
+YumeMarkdown 采用 [GNU Affero 通用公共许可证第 3 版（AGPLv3）](LICENSE)。
