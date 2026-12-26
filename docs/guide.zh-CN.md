@@ -175,6 +175,8 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 [验证工作流](../.github/workflows/verify.yml)还会运行演示用例、构建示例应用并检查 Maven 本地发布。运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug`、`yumemarkdown-web` 和 `yumemarkdown-desktop-linux`。独立的[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上已验证通过的同一提交上传至 Maven Central 待审核区。
 
+首次发布 [Web 示例](https://yumeyuka.github.io/YumeMarkdown/)时，在 YumeMarkdown 仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。启用 Pages 后，推送到 `main` 或在 `main` 上手动运行 **YumeMarkdown** 工作流，浏览器测试通过后就会部署 Web 生产包。拉取请求只测试和构建示例，不部署。
+
 ## 许可证
 
 YumeMarkdown 采用 [BSD-3-Clause-Clear](../LICENSE) 许可证，不授予任何明示或默示的专利许可。

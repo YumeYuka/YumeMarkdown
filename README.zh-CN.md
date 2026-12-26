@@ -22,7 +22,7 @@
 
 在 Android、桌面、iOS 和 Web 上对照[在 GitHub 上写入](https://docs.github.com/zh/get-started/writing-on-github)体验[可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。在 **Syntax** 比较 GFM 和 CommonMark，在 **Images** 切换明暗图片，在 **Discussion** 勾选任务并查看源码变化。**Profile** 用内联 SVG 绘制[贡献日历和活动卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)。
 
-[运行示例](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
+[在线体验](https://yumeyuka.github.io/YumeMarkdown/) · [本地运行](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
 ## 模块
 

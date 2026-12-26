@@ -25,17 +25,18 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-37.2'
+        with:
+          packages: 'platform-tools platforms;android-37.2'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test JVM, Android host, Node and browser targets
+      - name: Test JVM, Android host and Node targets
         run: >-
           ./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
-          :compose:desktopTest :compose:testAndroidHostTest :compose:wasmJsBrowserTest
-          :example:shared:desktopTest :example:shared:testAndroidHostTest :example:shared:wasmJsBrowserTest
-      - name: Build Android, desktop and web demos
+          :compose:desktopTest :compose:testAndroidHostTest
+          :example:shared:desktopTest :example:shared:testAndroidHostTest
+      - name: Build Android and desktop demos
         run: >-
           ./gradlew :example:android:assembleDebug :example:android:assembleRelease :example:android:lintRelease
-          :example:shared:packageUberJarForCurrentOS :example:shared:wasmJsBrowserDistribution
+          :example:shared:packageUberJarForCurrentOS
       - uses: actions/upload-artifact@v4
         with:
           name: yumemarkdown-android-debug
@@ -46,11 +47,56 @@ jobs:
           name: yumemarkdown-desktop-linux
           path: example/shared/build/compose/jars/*.jar
           if-no-files-found: error
+  web:
+    runs-on: ubuntu-latest
+    outputs:
+      pages_artifact: ${{ steps.pages.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test the renderer and demo in Chrome
+        run: ./gradlew :compose:wasmJsBrowserTest :example:shared:wasmJsBrowserTest
+      - name: Build the web demo
+        run: ./gradlew :example:shared:wasmJsBrowserDistribution
       - uses: actions/upload-artifact@v4
         with:
           name: yumemarkdown-web
           path: example/shared/build/dist/wasmJs/productionExecutable/
           if-no-files-found: error
+      - name: Package the web demo for GitHub Pages
+        id: pages
+        if: >-
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          github.repository == 'YumeYuka/YumeMarkdown' && github.event.repository.has_pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: example/shared/build/dist/wasmJs/productionExecutable/
+  deploy:
+    needs: web
+    if: needs.web.outputs.pages_artifact
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy the web demo
+        id: deployment
+        uses: actions/deploy-pages@v5
   apple:
     runs-on: macos-latest
     steps:
@@ -65,7 +111,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-37.2'
+        with:
+          packages: 'platform-tools platforms;android-37.2'
       - uses: gradle/actions/setup-gradle@v4
       - name: Run simulator tests and publish all targets locally
         run: >-
