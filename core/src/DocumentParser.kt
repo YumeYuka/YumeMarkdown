@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package moe.yumeyuka.markdown.core
 
 /** All inputs produce the same sanitized, immutable tree. No network access or UI dependencies. */

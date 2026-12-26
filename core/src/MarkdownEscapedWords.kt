@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package moe.yumeyuka.markdown.core
 
 /** DOM postprocessing must not autolink a suffix separated from its escape by Markdown lexer tokens. */

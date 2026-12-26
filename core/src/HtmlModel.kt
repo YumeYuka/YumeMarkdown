@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package moe.yumeyuka.markdown.core
 
 /** 解析上下文不包含网络客户端、账号或令牌。 */

@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package moe.yumeyuka.markdown.core
 
 /** 完整 IR 的文本投影；当前可见选择仍须由宿主按折叠与隐藏状态筛选。 */

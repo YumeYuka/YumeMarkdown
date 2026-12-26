@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear AND MIT
+ */
+
 package moe.yumeyuka.markdown.core
 
 // GitHub /emojis aliases; empty values are GitHub-hosted images, not Unicode.

@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package moe.yumeyuka.markdown.core
 
 /** A bounded subset of TeX, without macro expansion, file access or executable commands. */
