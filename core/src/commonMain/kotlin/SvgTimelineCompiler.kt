@@ -107,7 +107,24 @@ internal class SvgTimelineCompiler {
                 css(target, style, body, timing)
             }
         }
+        // resvg needs geometry attributes even for the static poster. Sample after collecting
+        // all layers so a later animation never inherits an earlier one's final size.
+        var size: FloatArray? = null
+        for ((binding, track) in bindings) {
+            val (target, property, css) = binding
+            if (css || !target.isRectSize(property) || track.end == Long.MAX_VALUE) continue
+            if (styles[target]?.containsKey("animation-name") != true) continue
+            if (track.parts.size != 2 || track.parts[0].isNotEmpty()) continue
+            val unit = track.parts[1]
+            if (unit != "" && unit != "%") continue
+            if (size == null) size = FloatArray(1)
+            track.sample(track.end, size)
+            if (size[0].isFinite()) target.attr(property, "${size[0]}$unit")
+        }
     }
+
+    private fun Element.isRectSize(property: String) =
+        (property == "width" || property == "height") && normalName() == "rect"
 
     private fun css(target: Element, style: Map<String, String>, body: String, timing: SvgTiming) {
         val frames = mutableMapOf<String, MutableMap<Float, String>>()
@@ -139,10 +156,20 @@ internal class SvgTimelineCompiler {
                 values.getOrPut(0f) { endpoint }
                 values.getOrPut(1f) { endpoint }
             }
-            // The poster may have resolved width/height into CSS; an attribute cannot override it.
-            val cssStyle = property !in geometric || property in style || property == "width" || property == "height"
-            val binding = Binding(target, property, cssStyle)
-            add(binding, values.entries.sortedBy { it.key }.map { it.key to it.value }, timing, base)
+            if (target.isRectSize(property)) {
+                // A unitless zero can interpolate with percentages. Preserve the unit so nested
+                // SVG viewports, not the outer document, determine the actual bar length.
+                val percent = values.values.any { it.endsWith('%') }
+                val zero = if (percent) "0%" else "0"
+                val keyframes = values.entries.sortedBy { it.key }.map { (time, value) ->
+                    time to if (percent && value.removeSuffix("px").toFloatOrNull() == 0f) zero else value
+                }
+                add(Binding(target, property, false), keyframes, timing, base ?: zero)
+            } else {
+                val cssStyle = property !in geometric || property in style || property == "width" || property == "height"
+                val binding = Binding(target, property, cssStyle)
+                add(binding, values.entries.sortedBy { it.key }.map { it.key to it.value }, timing, base)
+            }
         }
     }
 

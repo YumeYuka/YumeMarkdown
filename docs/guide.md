@@ -137,7 +137,7 @@ The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Com
 **Overview** indexes examples based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github). Inspect the read-only checklist, follow a footnote or expand the code block.
 
 - **Syntax** covers six heading levels, styling, quotes, line breaks, nested lists, tables, five alerts, anchors, footnotes, emoji shortcodes, comments and escapes.
-- **Images** shows relative paths, linked images and a `<picture>` that switches between **Red Fuji** and **Storm below Mount Fuji**. All five prints work offline. Unbundled images show alt text.
+- **Images** shows relative paths, linked images and a `<picture>` that switches between **Red Fuji** and **Storm below Mount Fuji**. All five prints work offline. Pasting Markdown with external HTTPS images requests them from their hosts. The web demo uses browser image elements; native apps render downloaded SVGs locally. Failed images show alt text.
 - **Discussion** and **References** cover tasks, colors, mentions, issues, PRs, discussions, review suggestions, commits and permalinks. **References** uses offline snapshots. Try checking the third task. The demo cannot apply review suggestions, close issues or merge PRs.
 - **Code** and **Languages** cover indentation, fences, nested code blocks and every built-in highlighting language.
 - **Math** and **Diagrams** show inline and display math, matrices, cases, Mermaid flowcharts and sequences. GeoJSON, TopoJSON and ASCII STL display as source only.

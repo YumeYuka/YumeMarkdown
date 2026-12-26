@@ -9,8 +9,14 @@ package moe.yumeyuka.markdown.sample
 
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import moe.yumeyuka.markdown.compose.NativeHtmlImageRequest
 import moe.yumeyuka.markdown.compose.NativeHtmlSlots
 import moe.yumeyuka.markdown.compose.NativeInlineSvg
 import moe.yumeyuka.markdown.sample.resources.Res
@@ -32,6 +38,28 @@ internal fun bundledImage(url: String) = when (url) {
     else -> null
 }
 
+@Composable
+internal expect fun RemoteDemoImage(request: NativeHtmlImageRequest, modifier: Modifier)
+
+@Composable
+internal fun ImageAlt(request: NativeHtmlImageRequest, modifier: Modifier) {
+    Text(request.alt.orEmpty().ifBlank { "Image unavailable" }, modifier)
+}
+
+@Composable
+private fun DemoBitmap(bitmap: ImageBitmap, request: NativeHtmlImageRequest, modifier: Modifier) {
+    val latest = rememberUpdatedState(request)
+    LaunchedEffect(request.url, bitmap) {
+        latest.value.onIntrinsicSize?.invoke(bitmap.width, bitmap.height)
+    }
+    Image(
+        bitmap,
+        contentDescription = null,
+        modifier = modifier,
+        contentScale = if (request.width != null && request.height != null) ContentScale.FillBounds else ContentScale.Fit,
+    )
+}
+
 internal val demoSlots = NativeHtmlSlots(
     image = { request, modifier ->
         if (request.svg != null) {
@@ -39,18 +67,13 @@ internal val demoSlots = NativeHtmlSlots(
         } else {
             val resource = bundledImage(request.url)
             if (resource == null) {
-                Text(request.alt.orEmpty().ifBlank { "Image unavailable offline" }, modifier)
-            } else {
-                val bitmap = imageResource(resource)
-                LaunchedEffect(request.url, bitmap) {
-                    request.onIntrinsicSize?.invoke(bitmap.width, bitmap.height)
+                if (request.url.startsWith("https://", ignoreCase = true)) {
+                    key(request.url, request.fallbackUrl) { RemoteDemoImage(request, modifier) }
+                } else {
+                    ImageAlt(request, modifier)
                 }
-                Image(
-                    bitmap,
-                    contentDescription = null,
-                    modifier = modifier,
-                    contentScale = if (request.width != null && request.height != null) ContentScale.FillBounds else ContentScale.Fit,
-                )
+            } else {
+                DemoBitmap(imageResource(resource), request, modifier)
             }
         }
     },

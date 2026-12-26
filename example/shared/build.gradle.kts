@@ -5,8 +5,12 @@
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
-@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+@file:OptIn(
+    org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class,
+    org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class,
+)
 
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
@@ -28,16 +32,35 @@ kotlin {
             isStatic = true
         }
     }
+    applyDefaultHierarchyTemplate {
+        common {
+            group("nonWeb") {
+                withCompilations { it.target.platformType != KotlinPlatformType.wasm }
+            }
+        }
+    }
     sourceSets {
         commonMain.dependencies {
             implementation(projects.compose)
             implementation(libs.compose.material3)
             implementation(libs.compose.resources)
         }
+        named("nonWebMain") {
+            dependencies {
+                implementation(libs.ktor.core)
+                implementation(libs.coil.compose)
+            }
+        }
+        androidMain.dependencies { implementation(libs.ktor.android) }
+        iosMain.dependencies { implementation(libs.ktor.darwin) }
         commonTest.dependencies { implementation(kotlin("test")) }
         named("desktopMain") {
-            dependencies { implementation(libs.coroutines.swing) }
+            dependencies {
+                implementation(libs.coroutines.swing)
+                implementation(libs.ktor.java)
+            }
         }
+        named("desktopTest") { dependencies { implementation(libs.ktor.mock) } }
     }
 }
 

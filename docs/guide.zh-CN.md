@@ -137,7 +137,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 **Overview** 是[GitHub 写作指南](https://docs.github.com/zh/get-started/writing-on-github)的示例目录，可查看只读任务清单、跟随脚注、展开代码块。
 
 - **Syntax**：六级标题、文本样式、引用与换行、嵌套列表、表格、五类提示、锚点、脚注、表情短码、注释和转义。
-- **Images**：相对路径、图片链接和随明暗主题切换《凯风快晴》与《山下白雨》的 `<picture>`。五幅版画均可离线查看，未内置的图片显示替代文本。
+- **Images**：相对路径、图片链接和随明暗主题切换《凯风快晴》与《山下白雨》的 `<picture>`。五幅版画均可离线查看。粘贴含外部 HTTPS 图片的 Markdown 时，预览会向对应站点请求图片。网页版使用浏览器图片元素，原生应用在本地渲染下载的 SVG。加载失败时显示替代文本。
 - **Discussion** 和 **References**：任务、色块、提及、议题、PR、讨论、评审建议、提交和永久链接。**References** 使用离线快照，第三条任务可手动勾选。示例不会应用评审建议、关闭议题或合并 PR。
 - **Code** 和 **Languages**：缩进、围栏、嵌套代码块，以及每种内置高亮语言的示例。
 - **Math** 和 **Diagrams**：行内和独立公式、矩阵、分段函数、Mermaid 流程图与时序图。GeoJSON、TopoJSON 和 ASCII STL 仅显示源码。

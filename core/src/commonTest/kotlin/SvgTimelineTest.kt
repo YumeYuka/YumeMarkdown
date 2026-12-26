@@ -74,10 +74,30 @@ class SvgTimelineTest {
             <mask id="bar"><rect width="300"/></mask><text class="title">中文</text>""",
             )
         val mid = assertNotNull(doc.timeline).markupAt(800)
-        assertTrue("width:240.0" in mid, mid)
+        assertTrue("width=\"240.0\"" in mid, mid)
         assertTrue("font-size:34.0px" in mid, mid)
         assertTrue("font-family: sans-serif" in mid, mid)
         assertTrue("font-weight: 600" in mid, mid)
+    }
+
+    @Test
+    fun delayedRectGrowthUsesTheNestedViewportForRasterFramesAndPoster() {
+        val doc = svg(
+            """<style>.progress{animation:grow 600ms linear forwards;fill:blue}
+            @keyframes grow{from{width:0}to{width:100%}}</style>
+            <svg width="220"><svg width="37.88%">
+            <rect height="8" class="progress" style="animation-delay:750ms"/>
+            </svg></svg>""",
+        )
+        val timeline = assertNotNull(doc.timeline)
+        assertNull(timeline.scene)
+        fun width(markup: String) = assertNotNull(Regex("""<rect\b[^>]*\bwidth="([0-9.]+)%"""").find(markup))
+            .groupValues[1].toFloat()
+        assertEquals(0f, width(timeline.markupAt(749)))
+        assertEquals(50f, width(timeline.markupAt(1050)))
+        assertEquals(100f, width(timeline.markupAt(1350)))
+        assertEquals(100f, width(doc.rasterMarkup))
+        assertTrue("width=\"37.88%\"" in doc.rasterMarkup)
     }
 
     @Test
