@@ -22,6 +22,7 @@ dependencies {
     api(platform("androidx.compose:compose-bom:2026.09.00"))
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")
+    implementation("com.hashsequence:coil-resvg:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     testImplementation(kotlin("test-junit"))

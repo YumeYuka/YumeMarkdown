@@ -2,7 +2,7 @@
 
 原生 Android Compose 正文渲染库。`:core`（Kotlin/JVM）通过 `GithubHtmlParser.parse(html, options)` 将 GitHub HTML 清洗成不可变文档。`:compose` 提供 `NativeHtmlDocument`、`NativeHtmlViewport` 和供宿主懒列表使用的 `NativeHtmlBlockItem`。渲染不依赖 WebView 或 JavaScript。
 
-输入是 HTML，不是原始 Markdown。宿主负责 Markdown 转换、网络请求、图片解码和业务回调，可通过 `NativeHtmlSlots` 和 `NativeHtmlActions` 接入。下文的阅读工具、图片预取和缓存策略描述的是 Yumehub 的宿主实现。
+输入是 HTML，不是原始 Markdown。内联 `<svg>` 默认由库直接渲染，无需配置图片加载器。宿主负责 Markdown 转换、远程资源请求和业务回调，可通过 `NativeHtmlSlots` 和 `NativeHtmlActions` 接入。下文的阅读工具、图片预取和磁盘缓存策略描述的是 Yumehub 的宿主实现。
 
 ## 独立构建与接入
 
@@ -21,6 +21,7 @@ Windows 使用 `gradlew.bat`。无需检出 Yumehub 或配置 GitHub Packages。
 - `mermaid` 代码块支持流程图和基础时序图。流程图可画分支、汇合、循环和跨层连线，最多 32 个节点、48 条连线。公式和图表均在本地绘制，超出支持范围时保留源码。
 - `nativeHtmlHeadings` 根据实际切片生成目录，`NativeHtmlViewport` 可注入列表状态和阅读工具。应用侧支持手动开启联网分屏预览、长按全屏看图、导出 PNG 和记录阅读位置。
 - `sanitizeSvgDocument` 清洗内联和远程 SVG。静态图和复杂底图由 resvg 绘制。简单变换、矩形网格和水平打字效果由 Compose 图层或 Canvas 播放。
+- 自定义 `NativeHtmlSlots.image` 优先接管内联 SVG 和远程图片。可在后台通过 `sanitizeSvgDocument` 清洗源码并创建 `NativeSvgSource`，调用 `NativeSvgImage` 复用同一套绘制和动画逻辑。`NativeSvgSource.prefetch` 可预热底图，`trimNativeSvgBitmapCache` 用于响应内存压力。
 - CSS 关键帧和 SMIL 支持部分数值、颜色、位移、缩放、描边、透明度和多边形动画。可拆分的图形复用底图并按显示帧时钟绘制。其余可插值的图形在后台生成帧，复杂文件的帧率取决于设备。未支持的效果尽量保留可读的静态画面。
 - SVG 文字使用系统字体。嵌入的网页字体、复杂 `foreignObject` 布局、脚本、任意路径变形和完整浏览器 CSS 级联均未实现。
 
