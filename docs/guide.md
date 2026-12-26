@@ -127,7 +127,7 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 | --- | --- |
 | Syntax highlighting | Preserves GitHub’s `pl-*` classes in HTML. Built-in highlighting covers Markdown (`markdown`, `md`, `gfm`), Kotlin, Java, JS/TS, Python, C/C++, SQL, Diff, and more. Unknown languages and blocks that exceed the highlighting limits display as plain code. |
 | Math | Inline and display math, including `math` fences. Supports fractions, roots, sums, matrices, and more. Each expression is limited to 1,024 characters. |
-| Mermaid | Flowcharts and basic sequence diagrams. Flowcharts support up to 32 nodes and 48 edges. Unsupported diagrams display as source. |
+| Mermaid | `graph` / `flowchart` in TD, TB, BT, LR and RL directions, 14 classic shapes, labeled and bidirectional links, branches, loops, and single-level `subgraph` groups. Also basic sequence diagrams. Up to 32 nodes and 48 edges. Nested groups, links to groups, scripts and unsupported syntax display as source. |
 | SVG | Static graphics and a subset of CSS keyframe and SMIL animations. Text uses system fonts. Embedded web fonts, complex `foreignObject` layouts, and the full browser CSS cascade are not supported. |
 
 ## Run the example app

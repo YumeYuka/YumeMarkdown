@@ -273,8 +273,11 @@ class DemoPageTest {
         assertTrue(math.display)
         assertNotNull(math.expression)
         val charts = elements.mapNotNull { it.semantic.mermaid?.source }
-        assertEquals(3, charts.size)
-        val (flow, sequence, compact) = charts.map { assertNotNull(parseMermaidDiagram(it), it) }
+        val (flow, groups, parallel, sequence, compact) = charts.map { assertNotNull(parseMermaidDiagram(it), it) }
+        assertEquals(listOf("North Pier", "Archive"), groups.nodes.mapNotNull { it.group?.label }.distinct())
+        assertTrue(groups.edges.any { it.startMarker == MermaidDiagram.Marker.ARROW && it.endMarker == MermaidDiagram.Marker.ARROW })
+        assertEquals(listOf(0, 1, 1, 2), parallel.nodes.map { it.rank })
+        assertEquals(MermaidDiagram.Shape.DOUBLE_CIRCLE, compact.nodes.last().shape)
         assertEquals(MermaidDiagram.Direction.LR, compact.direction)
         assertEquals(2, compact.edges.size)
         val otherFormats = elements.filter { it.role == NodeRole.Block.CODE }

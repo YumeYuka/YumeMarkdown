@@ -382,10 +382,35 @@ private fun diagramsSource() = """
 
     ```mermaid
     flowchart TD
-      A[Read gauge twice] --> B{Within tolerance?}
-      B -->|Yes| C[Record mean]
-      B -->|No| D[Check gauge again]
-      D -.-> A
+      A[/Read twice/] --> B{Agree?}
+      B -->|Yes| C[[Average]]
+      B -->|No| D(Wait)
+      D -. retry .-> A
+      C == save ==> E[(Field log)]
+    ```
+
+    ## Station and archive
+
+    ```mermaid
+    flowchart LR
+      subgraph pier [North Pier]
+        S([Start]) --> G{{Gauge}} --> L[(Log)]
+      end
+      subgraph office [Archive]
+        UI[Viewer] <--> API[[API]] -. sync .-> DB[(Store)]
+      end
+    ```
+
+    Try changing `LR` to `RL`. The double arrow connects the viewer and the API in both directions.
+
+    ## Parallel checks
+
+    ```mermaid
+    graph TD;
+      A-->B;
+      A-->C;
+      B-->D;
+      C-->D;
     ```
 
     ## Hand off the result
@@ -405,7 +430,7 @@ private fun diagramsSource() = """
     ## Compact graph syntax
 
     ```mermaid
-    graph LR; A[Read] --> B[Check]; B --> C[Save]
+    graph LR; A((Read)) --> B[Check]; B --> C(((Save)))
     ```
 
     ## Other GitHub diagram formats

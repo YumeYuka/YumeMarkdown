@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.MermaidDiagram.Direction
-import moe.yumeyuka.markdown.core.MermaidDiagram.Shape
+import moe.yumeyuka.markdown.core.MermaidDiagram.Marker
 import moe.yumeyuka.markdown.core.parseMermaidDiagram
 
 @Composable
@@ -55,7 +55,8 @@ internal fun NativeMermaid(
     val measurer = rememberTextMeasurer()
     val labels =
         remember(diagram, measurer, palette, density) {
-            (diagram.nodes.map { it.label } + diagram.edges.map { it.label })
+            (diagram.nodes.map { it.label } + diagram.edges.map { it.label } +
+                diagram.nodes.mapNotNull { it.group?.label })
                 .distinct()
                 .associateWith {
                     measurer.measure(
@@ -70,53 +71,51 @@ internal fun NativeMermaid(
                 }
         }
     val sequence = diagram.direction == Direction.SEQUENCE
-    val horizontal = diagram.direction in setOf(Direction.LR, Direction.RL)
-    val reverse = diagram.direction in setOf(Direction.RL, Direction.BT)
-    val layers = diagram.nodes.groupBy { it.rank }
-    val lanes = layers.values.maxOf { it.size }
-    val diameter =
-        diagram.nodes
-            .filter { it.shape == Shape.CIRCLE }
-            .maxOfOrNull {
-                val label = labels.getValue(it.label)
-                Offset(label.size.width.toFloat(), label.size.height.toFloat()).getDistance() +
-                    20 * unit
-            } ?: 0f
-    val width =
-        maxOf(
-            diameter,
-            diagram.nodes.maxOf {
-                labels.getValue(it.label).size.width * (if (it.shape == Shape.DECISION) 2f else 1f)
-            } + unit * 32,
-        )
-    val height =
-        maxOf(
-            diameter,
-            labels.values.maxOf { it.size.height } *
-                (if (diagram.nodes.any { it.shape == Shape.DECISION }) 2f else 1f) + unit * 20,
-        )
+    val horizontal = diagram.direction == Direction.LR || diagram.direction == Direction.RL
+    val reverse = diagram.direction == Direction.RL || diagram.direction == Direction.BT
+    val ranks = diagram.nodes.maxOf { it.rank } + 1
+    // Each subgraph gets a band of lanes so that unrelated nodes cannot fall inside its border.
+    val bands = diagram.nodes.groupBy { it.group }
+    val layers = bands.mapValues { (_, members) -> members.groupBy { it.rank } }
+    val laneCounts = layers.mapValues { (_, layer) -> layer.values.maxOf { it.size } }
+    val lanes = laneCounts.values.sum()
+    val sizes = diagram.nodes.associate { it.id to it.shape.nodeSize(labels.getValue(it.label).size, unit) }
+    val width = maxOf(
+        sizes.values.maxOf { it.width },
+        bands.keys.maxOf { group -> if (group == null) 0f else labels.getValue(group.label).size.width.toFloat() },
+    )
+    val height = sizes.values.maxOf { it.height }
+    val header = bands.keys.maxOf { group ->
+        if (group == null) 0f else labels.getValue(group.label).size.height + unit * 8
+    }
     val edgeWidth = diagram.edges.maxOfOrNull { labels.getValue(it.label).size.width } ?: 0
     val edgeHeight =
         diagram.edges
             .filter { it.label.isNotEmpty() }
             .maxOfOrNull { labels.getValue(it.label).size.height } ?: 0
-    val stepX =
-        if (sequence || !horizontal) maxOf(width, edgeWidth.toFloat() * 2) + unit * 32
-        else width + edgeWidth + unit * 40
-    val stepY = height + unit * 44 + if (!horizontal && !sequence) edgeHeight else 0
-    val gridWidth = if (horizontal) layers.size * stepX else lanes * stepX
+    val stepX = when {
+        // A message occupies the full distance between lifelines. Branch labels share that space.
+        sequence -> maxOf(width + unit * 16, edgeWidth + unit * 20)
+        horizontal -> width + edgeWidth + unit * 32
+        else -> maxOf(width, edgeWidth.toFloat() * 2) + unit * 32
+    }
+    val stepY = if (sequence) edgeHeight + unit * 32
+        else height + unit * 44 + header * 2 + if (!horizontal) edgeHeight else 0
+    val gridWidth = if (horizontal) ranks * stepX else lanes * stepX
     val gridHeight =
         when {
             sequence -> height + (diagram.edges.size + 1) * stepY
             horizontal -> lanes * stepY
-            else -> layers.size * stepY
+            else -> ranks * stepY
         }
     val nodes = diagram.nodes.associateBy { it.id }
     val outer =
         diagram.edges
             .withIndex()
             .filter { (_, edge) ->
-                !sequence && nodes.getValue(edge.to).rank != nodes.getValue(edge.from).rank + 1
+                val from = nodes.getValue(edge.from).rank
+                val to = nodes.getValue(edge.to).rank
+                !sequence && !edge.invisible && (to <= from || diagram.nodes.any { it.rank in (from + 1) until to })
             }
             .map { it.index }
     val track = unit * 18 + if (horizontal) edgeHeight else edgeWidth
@@ -126,18 +125,24 @@ internal fun NativeMermaid(
         NativeHtmlCode(element = element, context = context, modifier = modifier, source = source)
         return
     }
-    val centers =
-        diagram.nodes.associate { node ->
-            val layer = layers.getValue(node.rank)
-            val rank = (if (reverse) layers.size - 1 - node.rank else node.rank) + .5f
-            val lane = layer.indexOf(node) + .5f + (lanes - layer.size) / 2f
-            node.id to
-                when {
-                    sequence -> Offset(lane * stepX, height / 2 + unit * 6)
-                    horizontal -> Offset(rank * stepX, lane * stepY)
-                    else -> Offset(lane * stepX, rank * stepY)
+    val centers = buildMap {
+        var firstLane = 0
+        for ((group, layer) in layers) {
+            val count = laneCounts.getValue(group)
+            for ((level, members) in layer) {
+                val rank = (if (reverse) ranks - 1 - level else level) + .5f
+                members.forEachIndexed { index, node ->
+                    val lane = firstLane + index + .5f + (count - members.size) / 2f
+                    put(node.id, when {
+                        sequence -> Offset(lane * stepX, height / 2 + unit * 6)
+                        horizontal -> Offset(rank * stepX, lane * stepY)
+                        else -> Offset(lane * stepX, rank * stepY)
+                    })
                 }
+            }
+            firstLane += count
         }
+    }
     Box(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
@@ -151,7 +156,20 @@ internal fun NativeMermaid(
         ) {
             val dash = PathEffect.dashPathEffect(floatArrayOf(unit * 5, unit * 4))
             val stroke = unit * 1.5f
-            val half = Offset(width / 2, height / 2)
+            for ((group, members) in bands) {
+                if (group == null) continue
+                val title = labels.getValue(group.label)
+                val pad = unit * 10
+                val left = members.minOf { centers.getValue(it.id).x } - width / 2 - pad
+                val top = members.minOf { centers.getValue(it.id).y } - height / 2 - pad - header
+                val right = members.maxOf { centers.getValue(it.id).x } + width / 2 + pad
+                val bottom = members.maxOf { centers.getValue(it.id).y } + height / 2 + pad
+                val bounds = Size(right - left, bottom - top)
+                val radius = CornerRadius(unit * 6)
+                drawRoundRect(palette.codeBackground, Offset(left, top), bounds, radius)
+                drawRoundRect(palette.border, Offset(left, top), bounds, radius, style = Stroke(unit))
+                drawText(title, topLeft = Offset(left + pad, top + pad))
+            }
             for (node in diagram.nodes) {
                 val center = centers.getValue(node.id)
                 if (sequence)
@@ -162,37 +180,7 @@ internal fun NativeMermaid(
                         stroke,
                         pathEffect = dash,
                     )
-                if (node.shape == Shape.CIRCLE) {
-                    drawCircle(palette.codeBackground, diameter / 2, center)
-                    drawCircle(palette.link, diameter / 2, center, style = Stroke(stroke))
-                } else if (node.shape == Shape.DECISION) {
-                    val diamond =
-                        Path().apply {
-                            moveTo(center.x - width / 2, center.y)
-                            lineTo(center.x, center.y - height / 2)
-                            lineTo(center.x + width / 2, center.y)
-                            lineTo(center.x, center.y + height / 2)
-                            close()
-                        }
-                    drawPath(diamond, palette.codeBackground)
-                    drawPath(diamond, palette.link, style = Stroke(stroke))
-                } else {
-                    val radius =
-                        CornerRadius(if (node.shape == Shape.ROUND) height / 2 else unit * 4)
-                    drawRoundRect(
-                        palette.codeBackground,
-                        center - half,
-                        Size(width, height),
-                        radius,
-                    )
-                    drawRoundRect(
-                        palette.link,
-                        center - half,
-                        Size(width, height),
-                        radius,
-                        style = Stroke(stroke),
-                    )
-                }
+                drawMermaidNode(node.shape, center, sizes.getValue(node.id), palette)
                 val label = labels.getValue(node.label)
                 drawText(
                     label,
@@ -200,17 +188,21 @@ internal fun NativeMermaid(
                 )
             }
             diagram.edges.forEachIndexed { index, edge ->
+                if (edge.invisible) return@forEachIndexed
                 val from = centers.getValue(edge.from)
                 val to = centers.getValue(edge.to)
                 val direction =
                     (if (horizontal) Offset(1f, 0f) else Offset(0f, 1f)) *
                         (if (reverse) -1f else 1f)
                 val extent = if (horizontal) width / 2 else height / 2
-                fun radius(id: String) =
-                    if (nodes.getValue(id).shape == Shape.CIRCLE) diameter / 2 else extent
+                fun radius(id: String, left: Boolean): Float {
+                    val box = sizes.getValue(id)
+                    return if (horizontal) box.width / 2 - nodes.getValue(id).shape.sideInset(left, unit)
+                    else box.height / 2
+                }
                 val y = height + (index + 1) * stepY
-                val a = if (sequence) Offset(from.x, y) else from + direction * radius(edge.from)
-                val b = if (sequence) Offset(to.x, y) else to - direction * radius(edge.to)
+                val a = if (sequence) Offset(from.x, y) else from + direction * radius(edge.from, reverse)
+                val b = if (sequence) Offset(to.x, y) else to - direction * radius(edge.to, !reverse)
                 val lane = outer.indexOf(index)
                 val gap = extent + 12 * unit
                 val start = from + direction * gap
@@ -238,13 +230,9 @@ internal fun NativeMermaid(
                     palette.textSecondary,
                     style = Stroke(lineWidth, pathEffect = if (edge.dashed) dash else null),
                 )
-                if (edge.arrow) {
-                    val tip =
-                        (if (sequence) (b - a) / (b - a).getDistance() else direction) * (unit * 9)
-                    val wing = Offset(tip.y, -tip.x) * .5f
-                    drawLine(palette.textSecondary, b, b - tip + wing, lineWidth)
-                    drawLine(palette.textSecondary, b, b - tip - wing, lineWidth)
-                }
+                val tangent = if (sequence) (b - a) / (b - a).getDistance() else direction
+                if (edge.startMarker != Marker.NONE) drawMermaidMarker(edge.startMarker, a, -tangent, lineWidth, palette)
+                if (edge.endMarker != Marker.NONE) drawMermaidMarker(edge.endMarker, b, tangent, lineWidth, palette)
                 if (edge.label.isNotEmpty()) {
                     val label = labels.getValue(edge.label)
                     val middle = points.size / 2
