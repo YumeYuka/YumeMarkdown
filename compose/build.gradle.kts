@@ -7,6 +7,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+compose.resources {
+    packageOfResClass = "moe.yumeyuka.markdown.compose.resources"
+}
+
 kotlin {
     android { withHostTestBuilder {}.configure {} }
     applyDefaultHierarchyTemplate {
@@ -21,6 +25,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
+            implementation("org.jetbrains.compose.components:components-resources:1.13.0")
             api("org.jetbrains.compose.ui:ui:1.13.0")
             api("org.jetbrains.compose.foundation:foundation:1.13.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")

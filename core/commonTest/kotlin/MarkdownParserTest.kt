@@ -148,8 +148,22 @@ class MarkdownParserTest {
         assertEquals("10", elements.single { it.tag == "rect" }.attr("width"))
         assertTrue(elements.none { it.tag == "script" || it.attr("onclick") != null || it.attr("onload") != null })
         assertTrue(document.diagnostics.any { it.kind == HtmlDiagnosticKind.BLOCKED_URL })
-        assertFalse(document.plainText.contains("bad()"))
+        // GFM displays disallowed raw HTML literally. The SVG sanitizer still drops scripts.
+        assertEquals(1, document.plainText.split("<script>bad()</script>").size - 1)
+        assertFalse("bad()" in elements.single { it.tag == "svg" }.textContent())
         assertTrue(document.plainText.endsWith("After"))
+    }
+
+    @Test
+    fun aTableContinuesThroughSingleCellRowsUntilABlockOrBlankLine() {
+        val doc = MarkdownParser.parse("| a | b |\n|---|---|\n| x | y |\n**lone**\nlast\n> quote\n\nend")
+        val rows = doc.elements().filter { it.tag == "tr" }
+        assertEquals(4, rows.size)
+        val cells = rows[2].children.filterIsInstance<HtmlElement>()
+        assertEquals(listOf("lone", ""), cells.map { it.textContent() })
+        assertEquals("strong", (cells.first().children.single() as HtmlElement).tag)
+        assertEquals("quote", doc.elements().single { it.tag == "blockquote" }.textContent().trim())
+        assertTrue(doc.plainText.endsWith("end"))
     }
 
     @Test

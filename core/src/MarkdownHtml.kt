@@ -6,6 +6,7 @@ import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.LeafASTNode
 import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.ast.getParentOfType
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
@@ -22,12 +23,28 @@ internal fun generateMarkdownHtml(
     root: ASTNode,
     descriptor: MarkdownFlavourDescriptor,
     options: HtmlParseOptions,
+    github: Boolean,
+    mayHaveFootnotes: Boolean,
 ): String {
     val links = LinkMap.buildLinkMap(root, source)
     val providers = descriptor.createHtmlGeneratingProviders(links, null).toMutableMap()
     providers.remove(MarkdownElementTypes.MARKDOWN_FILE) // Generate a fragment, not a body tag.
-    providers[MarkdownTokenTypes.TEXT] = LiteralMarkdownText
-    providers[GFMTokenTypes.DOLLAR] = LiteralMarkdownText
+    val escapes = if (github) MarkdownEscapedWords(source) else null
+    val literalText = LiteralMarkdownText(escapes)
+    providers[MarkdownTokenTypes.TEXT] = literalText
+    if (github && isGithubConversation(options)) {
+        providers[MarkdownTokenTypes.EOL] = object : GeneratingProvider {
+            override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+                val end = node.startOffset
+                val hardBreak = text.getOrNull(end - 1) == '\\' ||
+                    (end >= 2 && text[end - 1] == ' ' && text[end - 2] == ' ')
+                if (!hardBreak && node.getParentOfType(MarkdownElementTypes.PARAGRAPH) != null) {
+                    visitor.consumeTagOpen(node, "br", autoClose = true)
+                } else visitor.consumeHtml("\n")
+            }
+        }
+    }
+    providers[GFMTokenTypes.DOLLAR] = literalText
     val autolink = providers.getValue(MarkdownElementTypes.AUTOLINK)
     providers[MarkdownElementTypes.AUTOLINK] = object : GeneratingProvider {
         override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
@@ -44,11 +61,36 @@ internal fun generateMarkdownHtml(
             visitor.consumeTagClose("a")
         }
     }
+    val footnotes = if (mayHaveFootnotes) GithubFootnotes(source, root) else null
+    if (footnotes != null) {
+        providers[FootnoteDefinition] = footnotes
+        providers[FootnoteReference] = footnotes
+    }
+    if (github) {
+        val rawBlock = providers.getValue(MarkdownElementTypes.HTML_BLOCK)
+        providers[MarkdownElementTypes.HTML_BLOCK] = object : GeneratingProvider {
+            override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+                if (node.startOffset > 0) visitor.consumeHtml("\n")
+                rawBlock.processNode(visitor, text, node)
+            }
+        }
+        providers[GFMElementTypes.ALERT] = GithubAlertProvider
+        val bareAutolink = providers.getValue(GFMTokenTypes.GFM_AUTOLINK)
+        providers[GFMTokenTypes.GFM_AUTOLINK] = object : GeneratingProvider {
+            override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+                if (escapes?.intersects(node.startOffset, node.endOffset) == true) {
+                    literalText.processNode(visitor, text, node)
+                } else {
+                    bareAutolink.processNode(visitor, text, node)
+                }
+            }
+        }
+    }
     if (GFMElementTypes.INLINE_MATH in providers) {
         providers[GFMElementTypes.INLINE_MATH] =
-            if (options.features.math) MathProvider(display = false) else LiteralMarkdownText
+            if (options.features.math) MathProvider(display = false) else literalText
         providers[GFMElementTypes.BLOCK_MATH] =
-            if (options.features.math) MathProvider(display = true) else LiteralMarkdownText
+            if (options.features.math) MathProvider(display = true) else literalText
         providers[GFMElementTypes.STRIKETHROUGH] = EqualDelimiterTrimmingInlineTagProvider("del", GFMTokenTypes.TILDE)
         val listItem = providers.getValue(MarkdownElementTypes.LIST_ITEM)
         providers[MarkdownElementTypes.LIST_ITEM] = object : GeneratingProvider {
@@ -69,17 +111,20 @@ internal fun generateMarkdownHtml(
             }
         }
     }
-    return HtmlGenerator(source, root, providers).generateHtml(MarkdownTagRenderer(source, options))
+    val renderer = MarkdownTagRenderer(source, options, github)
+    val main = HtmlGenerator(source, root, providers).generateHtml(renderer)
+    return footnotes?.appendSection(main, providers, renderer) ?: main
 }
 
-private object LiteralMarkdownText : GeneratingProvider {
+private class LiteralMarkdownText(private val escapes: MarkdownEscapedWords?) : GeneratingProvider {
     override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
         val literal = HtmlGenerator.leafText(text, node)
         // Don't let the server-HTML prose fallback reinterpret a Markdown escape or literal dollar.
         val delimiters = '$' in literal || '\\' in literal
-        if (delimiters) visitor.consumeTagOpen(node, "span")
+        val escaped = escapes?.intersects(node.startOffset, node.endOffset) == true
+        if (delimiters || escaped) visitor.consumeTagOpen(node, "span", "data-yume-no-autolink".takeIf { escaped })
         visitor.consumeHtml(literal)
-        if (delimiters) visitor.consumeTagClose("span")
+        if (delimiters || escaped) visitor.consumeTagClose("span")
     }
 }
 
@@ -100,6 +145,7 @@ private class MathProvider(private val display: Boolean) : GeneratingProvider {
 private class MarkdownTagRenderer(
     private val source: String,
     options: HtmlParseOptions,
+    private val github: Boolean,
 ) : HtmlGenerator.DefaultTagRenderer(DUMMY_ATTRIBUTES_CUSTOMIZER, false) {
     private val headings = mutableMapOf<String, Int>()
     private var remainingChars = options.maxHtmlBytes
@@ -113,6 +159,9 @@ private class MarkdownTagRenderer(
     ): CharSequence {
         if (--remainingElements < 0) throw HtmlParseException("Markdown 节点数超过允许范围")
         val extraAttribute = when {
+            github && tagName == "a" && (node.type == GFMTokenTypes.GFM_AUTOLINK ||
+                node.type == MarkdownElementTypes.AUTOLINK && node.findChildOfType(MarkdownTokenTypes.EMAIL_AUTOLINK) == null) ->
+                "data-yume-autolink"
             tagName.length == 2 && tagName[0] == 'h' && tagName[1] in '1'..'6' -> headingId(node)
             (tagName == "ul" || tagName == "ol") && node.children.any(::isTaskItem) ->
                 "class=\"contains-task-list\""
@@ -126,6 +175,9 @@ private class MarkdownTagRenderer(
                 else -> null
             }
         } else null
+        if (github && (tagName == "ul" || tagName == "ol") && node.parent?.type == MarkdownElementTypes.LIST_ITEM) {
+            return bound("\n" + super.openTag(node, tagName, *attributes, extraAttribute, autoClose = autoClose))
+        }
         return bound(when {
             language != null -> super.openTag(node, tagName, language, autoClose = autoClose)
             extraAttribute != null -> super.openTag(node, tagName, *attributes, extraAttribute, autoClose = autoClose)
@@ -135,13 +187,46 @@ private class MarkdownTagRenderer(
 
     override fun closeTag(tagName: CharSequence): CharSequence = bound(super.closeTag(tagName))
 
-    override fun printHtml(html: CharSequence): CharSequence = bound(html)
+    private var svgDepth = 0
+
+    override fun printHtml(html: CharSequence): CharSequence {
+        if (github && html.startsWith("<input type=\"checkbox\" class=\"task-list-item-checkbox\"")) {
+            return bound("$html ")
+        }
+        if (!github || '<' !in html) return bound(html)
+        // Keep SVG titles and styles in the SVG sanitizer. GFM's HTML filter would
+        // otherwise turn them into text and disable existing SVG animations.
+        var start = 0
+        var escaped: StringBuilder? = null
+        for (match in FilteredTag.findAll(html)) {
+            val tag = match.groupValues[2]
+            if (tag.equals("svg", ignoreCase = true)) {
+                if (match.groupValues[1].isNotEmpty()) svgDepth = (svgDepth - 1).coerceAtLeast(0)
+                else {
+                    val end = html.indexOf('>', match.range.last + 1)
+                    if (end < 0 || html[end - 1] != '/') svgDepth++
+                }
+            } else if (svgDepth == 0) {
+                val out = escaped ?: StringBuilder().also { escaped = it }
+                out.append(html, start, match.range.first).append("&lt;")
+                start = match.range.first + 1
+            }
+        }
+        return bound(escaped?.append(html, start, html.length) ?: html)
+    }
 
     private fun bound(html: CharSequence): CharSequence {
         // The final HTML pass accounts for exact UTF-8 bytes; cap intermediate allocation as it is emitted.
         remainingChars -= html.length
         if (remainingChars < 0) throw HtmlParseException("Markdown 生成的 HTML 超过允许的字节数")
         return html
+    }
+
+    private companion object {
+        val FilteredTag = Regex(
+            """<(/?)(svg|title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=\s|/?>|$)""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 
     private fun headingId(node: ASTNode): String? {

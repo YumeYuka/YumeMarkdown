@@ -30,7 +30,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -39,7 +38,6 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -106,6 +104,7 @@ internal fun NativeHtmlText(
             nodes,
             context.style,
             context.textStyle,
+            context.cssTypography.codeFont,
             context.inCode,
             context.inHeading,
             context.ancestorClasses,
@@ -301,6 +300,7 @@ internal fun NativeHtmlText(
                 val align =
                     when (item.kind) {
                         InlineObjectKind.ICON -> PlaceholderVerticalAlign.TextTop
+                        InlineObjectKind.COLOR,
                         InlineObjectKind.TASK -> PlaceholderVerticalAlign.TextCenter
                         else ->
                             when (item.element.cssProperty("vertical-align")) {
@@ -348,6 +348,15 @@ internal fun NativeHtmlText(
                                         }
                                     },
                                 )
+                            InlineObjectKind.COLOR -> Spacer(
+                                inlineModifier.padding(start = 4.dp).drawBehind {
+                                    val radius = this.size.minDimension / 2
+                                    val rim = 1.dp.toPx()
+                                    drawCircle(item.style.color, radius)
+                                    drawCircle(current.style.palette.border, (radius - rim / 2).coerceAtLeast(0f),
+                                        style = Stroke(rim))
+                                },
+                            )
                             InlineObjectKind.TASK ->
                                 NativeHtmlTask(item.element, current, inlineModifier.padding(end = 4.dp))
                             InlineObjectKind.ICON ->
@@ -597,7 +606,7 @@ private class NativeInlineBuilder(
                 val start = text.length
                 val mathStyle =
                     inherited.style.copy(
-                        fontFamily = context.style.typography.codeFontFamily,
+                        fontFamily = context.cssTypography.codeFont,
                         background = Color.Transparent,
                     )
                 text.withStyle(mathStyle) {
@@ -622,7 +631,8 @@ private class NativeInlineBuilder(
                         "break-spaces" -> true
                         "normal",
                         "nowrap" -> false
-                        else -> inherited.preserveWhitespace || element.tag == "pre"
+                        else -> inherited.preserveWhitespace || element.tag == "pre" ||
+                            element.tag == "code" || element.tag == "tt"
                     },
                 link = element.attr("href") ?: inherited.link,
                 picture =
@@ -658,7 +668,11 @@ private class NativeInlineBuilder(
             if (element.tag == "a" && href != null) {
                 val firstObject = objects.size
                 if (kind != null) appendObject(element, kind, state)
-                else appendNodes(element.children, state)
+                else if (element.semantic.kind == HtmlSemanticKind.FOOTNOTE_REFERENCE) {
+                    appendCharacter('[', collapsible = false)
+                    appendNodes(element.children, state)
+                    appendCharacter(']', collapsible = false)
+                } else appendNodes(element.children, state)
                 // Compose overlays link hit regions on top of inline images. Keep only the text.
                 val link = LinkAnnotation.Url(href, linkInteractionListener = { openLink(href) })
                 var from = start
@@ -677,6 +691,12 @@ private class NativeInlineBuilder(
                     appendCharacter('\n', collapsible = false)
                 }
                 appendNodes(element.children, state)
+                if (!context.inCode && element.tag == "code" && "color-preview" in classes) {
+                    val value = (element.children.singleOrNull() as? HtmlText)?.text
+                    value?.let(::githubColorPreview)?.let { color ->
+                        appendObject(element, InlineObjectKind.COLOR, state.copy(style = style.copy(color = color)))
+                    }
+                }
                 if (block && lastCharacter != '\n') appendCharacter('\n', collapsible = false)
             }
         }
@@ -759,7 +779,7 @@ private class NativeInlineBuilder(
         var own =
             when (element.tag) {
                 "b",
-                "strong" -> SpanStyle(fontWeight = FontWeight.Bold)
+                "strong" -> SpanStyle(fontWeight = FontWeight.SemiBold)
                 "em",
                 "i",
                 "var",
@@ -785,7 +805,7 @@ private class NativeInlineBuilder(
                 "code",
                 "tt" ->
                     SpanStyle(
-                        fontFamily = styles.typography.codeFontFamily,
+                        fontFamily = context.cssTypography.codeFont,
                         fontSize =
                             if (context.inCode || context.inHeading) fontSize
                             else
@@ -795,12 +815,15 @@ private class NativeInlineBuilder(
                                 ),
                         background = Color.Transparent,
                     )
-                "samp",
-                "pre" -> SpanStyle(fontFamily = styles.typography.codeFontFamily)
+                "samp" -> SpanStyle(
+                    fontFamily = context.cssTypography.codeFont,
+                    fontSize = context.cssTypography.scaleFontSize(fontSize, styles.typography.codeFontScale),
+                )
+                "pre" -> SpanStyle(fontFamily = context.cssTypography.codeFont)
                 "kbd" ->
                     SpanStyle(
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = context.cssTypography.codeFont,
+                        fontWeight = FontWeight.Normal,
                         fontSize =
                             context.cssTypography.scaleFontSize(
                                 fontSize,
@@ -824,10 +847,14 @@ private class NativeInlineBuilder(
                         .headingStyle(element.tag.last().digitToInt())
                         .toSpanStyle()
                 "a" ->
-                    if (element.attr("href") != null) {
-                        decoration(inherited.style, TextDecoration.Underline)
-                            .copy(color = styles.palette.link)
-                    } else SpanStyle()
+                    when {
+                        element.attr("href") == null -> SpanStyle()
+                        element.attr("data-footnote-backref") != null ->
+                            SpanStyle(color = styles.palette.link, fontFamily = context.cssTypography.codeFont)
+                        element.hasClass("user-mention") || element.hasClass("team-mention") ||
+                            element.hasClass("issue-link") -> SpanStyle(color = styles.palette.link)
+                        else -> decoration(inherited.style, TextDecoration.Underline).copy(color = styles.palette.link)
+                    }
                 else -> SpanStyle()
             }
         own =
@@ -940,6 +967,7 @@ private fun inlineObjectSize(
 ): Pair<Dp, Dp> =
     with(density) {
         val fontSize = (item.style.fontSize.takeIf { it.isSp } ?: context.textStyle.fontSize).toDp()
+        if (item.kind == InlineObjectKind.COLOR) return@with (fontSize + 4.dp) to fontSize
         if (item.kind == InlineObjectKind.TASK) {
             val checkboxSize =
                 context.cssTypography.emSpacing(
@@ -1012,7 +1040,7 @@ private fun Modifier.drawInlineCodePills(
         val lastLine = measured.getLineForOffset(end)
         val background =
             if (pill.kind == InlinePillKind.KBD) style.palette.kbdBackground
-            else style.palette.codeBackground
+            else style.palette.inlineCodeBackground
         val radius = if (pill.kind == InlinePillKind.KBD) kbdRadiusPx else codeRadiusPx
         for (line in firstLine..lastLine) {
             val lineStart = if (line == firstLine) start else measured.getLineStart(line)
@@ -1094,6 +1122,7 @@ private data class InlineObject(
 
 private enum class InlineObjectKind {
     IMAGE,
+    COLOR,
     KEY,
     MATH,
     TASK,
@@ -1103,7 +1132,7 @@ private enum class InlineObjectKind {
 
 @Composable
 private fun inlineKeycap(item: InlineObject, context: NativeHtmlRenderContext): InlineTextContent {
-    val label = nativeHtmlKeyLabel(item.element.textContent())
+    val label = item.element.textContent()
     val styles = context.style
     val keyStyle = context.cssTypography.kbdStyle().copy(fontSize = item.style.fontSize)
     val measurer = rememberTextMeasurer()
@@ -1112,8 +1141,8 @@ private fun inlineKeycap(item: InlineObject, context: NativeHtmlRenderContext): 
             measurer.measure(label, keyStyle, softWrap = false).size
         }
     return with(LocalDensity.current) {
-        val height = maxOf(22.dp, keySize.height.toDp() + 5.dp)
-        val width = maxOf(height, keySize.width.toDp() + 10.dp)
+        val height = keySize.height.toDp() + 10.dp
+        val width = keySize.width.toDp() + 10.dp
         InlineTextContent(
             Placeholder(
                 (width + 3.dp).toSp(),
@@ -1124,18 +1153,14 @@ private fun inlineKeycap(item: InlineObject, context: NativeHtmlRenderContext): 
             Box(
                 Modifier.fillMaxSize().padding(horizontal = 1.5.dp).drawBehind {
                     val radius = CornerRadius(styles.spacing.kbdRadius.toPx())
-                    val rim = 0.75.dp.toPx()
+                    val rim = 1.dp.toPx()
                     val surface = Size(size.width - rim * 2, size.height - rim * 3)
                     drawRoundRect(
                         styles.palette.kbdBorder,
                         cornerRadius = radius,
                     )
                     drawRoundRect(
-                        lerp(
-                            styles.palette.kbdBackground,
-                            Color.White,
-                            if (styles.palette.isDark) .06f else .55f,
-                        ),
+                        styles.palette.kbdBackground,
                         Offset(rim, rim),
                         surface,
                         radius,
@@ -1147,44 +1172,6 @@ private fun inlineKeycap(item: InlineObject, context: NativeHtmlRenderContext): 
             }
         }
     }
-}
-
-internal fun macKeyLabel(source: String): String {
-    val keys = source.trim().split('+')
-    if (keys.any { it.isBlank() }) return source
-    return keys
-        .mapIndexed { index, raw ->
-            when (raw.trim().lowercase()) {
-                "command",
-                "cmd" -> "⌘"
-                "shift" -> "⇧"
-                "option",
-                "opt",
-                "alt" -> "⌥"
-                "control",
-                "ctrl" -> "⌃"
-                "return",
-                "enter" -> "↩"
-                "tab" -> "⇥"
-                "esc",
-                "escape" -> "⎋"
-                "backspace" -> "⌫"
-                "delete",
-                "del" -> "⌦"
-                "left",
-                "arrowleft" -> "←"
-                "right",
-                "arrowright" -> "→"
-                "up",
-                "arrowup" -> "↑"
-                "down",
-                "arrowdown" -> "↓"
-                "caps lock",
-                "capslock" -> "⇪"
-                else -> if (index == keys.lastIndex) raw.trim() else return source
-            }
-        }
-        .joinToString("")
 }
 
 private data class InlineIntrinsicImage(val width: Int, val height: Int)

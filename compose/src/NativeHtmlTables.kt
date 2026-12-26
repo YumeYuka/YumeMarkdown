@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import moe.yumeyuka.markdown.core.HtmlElement
 
@@ -174,8 +173,7 @@ internal fun NativeHtmlTable(
                         key("row:${row.element.key}") { Box(elementModifier(row.element)) }
                     }
                 },
-            ) { measurables, tableConstraints ->
-                val minWidths = IntArray(grid.columnCount)
+            ) { measurables, _ ->
                 val maxWidths = IntArray(grid.columnCount)
                 grid.columns.forEachIndexed { index, column ->
                     val requested = tableRequestedWidth(column, viewportWidth, density)
@@ -192,12 +190,10 @@ internal fun NativeHtmlTable(
                     if (reportedIssues.add(issue)) latestOnIssue.value(issue)
                     return fallbackWidth * cell.columnSpan
                 }
-                fun intrinsic(index: Int, minimum: Boolean): Int {
+                fun intrinsic(index: Int): Int {
                     val measurable = measurables[index]
                     return try {
-                        val result =
-                            if (minimum) measurable.minIntrinsicWidth(Constraints.Infinity)
-                            else measurable.maxIntrinsicWidth(Constraints.Infinity)
+                        val result = measurable.maxIntrinsicWidth(Constraints.Infinity)
                         if (result == Constraints.Infinity) fallbackCellWidth(index)
                         else result.coerceAtLeast(0)
                     } catch (_: IllegalStateException) {
@@ -210,15 +206,9 @@ internal fun NativeHtmlTable(
                 grid.columnSpanOrder.forEach { index ->
                     val cell = grid.cells[index]
                     val requested = tableRequestedWidth(cell.element, viewportWidth, density)
-                    val minimum = intrinsic(index, minimum = true)
-                    val maximum = max(minimum, max(intrinsic(index, minimum = false), requested))
-                    growTableSpan(minWidths, cell.column, cell.columnSpan, minimum)
-                    growTableSpan(maxWidths, cell.column, cell.columnSpan, maximum)
+                    growTableSpan(maxWidths, cell.column, cell.columnSpan, max(intrinsic(index), requested))
                 }
-                maxWidths.indices.forEach { maxWidths[it] = max(maxWidths[it], minWidths[it]) }
-                val available = max(viewportWidth, tableConstraints.minWidth)
-                val widths = tableColumnWidths(minWidths, maxWidths, available)
-                val columnOffsets = tableOffsets(widths)
+                val columnOffsets = tableOffsets(maxWidths)
                 val placeables =
                     measurables.take(grid.cells.size).mapIndexed { index, measurable ->
                         val cell = grid.cells[index]
@@ -396,28 +386,6 @@ private fun htmlTableGrid(table: HtmlElement): HtmlTableGrid {
     )
 }
 
-/** 在最小宽度和 max-content 之间分配空间，只有最小需求已超出视口时才横向溢出。 */
-private fun tableColumnWidths(minimum: IntArray, preferred: IntArray, viewport: Int): IntArray {
-    val minTotal = minimum.sumOf(Int::toLong)
-    val preferredTotal = preferred.sumOf(Int::toLong)
-    // 与 GitHub 的 width:max-content 一致:内容比视口宽时整表溢出并横向滚动,不压缩换行。
-    val target =
-        maxOf(viewport.toLong(), minTotal, preferredTotal)
-            .coerceAtMost(Int.MAX_VALUE.toLong())
-            .toInt()
-    val result = minimum.copyOf()
-    val extra = target.toLong() - minTotal
-    if (extra <= 0) return result
-    val flexibility = preferred.indices.map { max(0L, preferred[it].toLong() - minimum[it]) }
-    val budget = min(extra, max(0L, preferredTotal - minTotal))
-    distributeTableExtra(result, flexibility, budget.toInt())
-    val afterPreferred = target.toLong() - result.sumOf(Int::toLong)
-    if (afterPreferred > 0) {
-        distributeTableExtra(result, preferred.map { max(1L, it.toLong()) }, afterPreferred.toInt())
-    }
-    return result
-}
-
 private fun growTableSpan(widths: IntArray, start: Int, span: Int, requested: Int) {
     val current = (start until start + span).sumOf { widths[it].toLong() }
     val difference = requested.toLong() - current
@@ -426,19 +394,6 @@ private fun growTableSpan(widths: IntArray, start: Int, span: Int, requested: In
     val remainder = difference % span
     repeat(span) { index ->
         widths[start + index] += (each + if (index < remainder) 1 else 0).toInt()
-    }
-}
-
-private fun distributeTableExtra(widths: IntArray, weights: List<Long>, extra: Int) {
-    val total = weights.sum()
-    if (extra <= 0 || total <= 0) return
-    var consumed = 0
-    var cumulativeWeight = 0L
-    widths.indices.forEach { index ->
-        cumulativeWeight += weights[index]
-        val cumulative = (extra.toDouble() * cumulativeWeight / total).toInt()
-        widths[index] += cumulative - consumed
-        consumed = cumulative
     }
 }
 

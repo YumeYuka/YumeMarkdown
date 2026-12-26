@@ -61,7 +61,10 @@ Windows 使用 `gradlew.bat`。macOS 上执行 `./gradlew :sample:linkDebugFrame
 
 ## 支持范围
 
-- Compose 处理标题、链接、引用、任务列表、代码块、表格、图片、折叠内容和锚点。代码块可复制和切换换行。Android 和 Apple 平台的 `<kbd>` 使用 macOS 键帽，例如 `Ctrl` 对应 ⌃，`Command+Shift+P` 对应 ⌘⇧P。其他平台与文档纯文本保留原按键名。
+- Compose 默认采用 GitHub 的浅色和深色样式，覆盖标题、引用、列表、表格、键帽、代码、提示框和脚注。`<kbd>` 在各平台保留原始按键名。代码块可复制和切换换行。
+- 本地 GFM 支持表格、任务列表、单/双波浪线删除线、五种 GitHub 提示框、脚注和 `:shortcode:`。Unicode 别名离线展开；GitHub 专有表情走图片槽，无法加载时保留替代文本。
+- `HtmlParseOptions.pageUrl` 指向 GitHub Issue、PR 或 Discussion 时启用评论换行、行内 HEX/RGB/HSL 色块和仓库引用。另可用提交页或只传 `repositoryRootUrl` 启用引用。`readme = true` 不展开仓库引用。离线模式不查询短 SHA、引用状态、权限或自定义自动链接。
+- 保留 GitHub HTML 的 `pl-*` 语法着色。本地围栏内置 Kotlin、Java、JS/TS、Python、C/C++、Shell、SQL、HTML、CSS、YAML、Diff 等词法高亮。未知语言、超过 64 Ki 个字符或 4096 个着色区间时仍显示原文；不是完整的 GitHub Linguist 语法集。
 - 公式支持 GitHub 的数学标签、`math` 代码块和正文中成对的 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`。可排版上下标、分数、根式、求和、矩阵、分段函数和多行对齐公式。每个表达式最多 1024 个字符。
 - `mermaid` 代码块支持流程图和基础时序图。流程图可画分支、汇合、循环和跨层连线，最多 32 个节点、48 条连线。公式和图表均在本地绘制，超出支持范围时保留源码。
 - `nativeHtmlHeadings` 根据实际切片生成目录，`NativeHtmlViewport` 可注入列表状态和阅读工具。应用侧支持手动开启联网分屏预览、长按全屏看图、导出 PNG 和记录阅读位置。

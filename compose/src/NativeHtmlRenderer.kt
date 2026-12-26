@@ -166,8 +166,7 @@ private fun NativeHtmlContainer(
         remember(content, documentRevision) { mutableMapOf<String, BringIntoViewRequester>() }
     val layoutCache = rememberNativeHtmlLayoutCache(content, documentRevision)
     val density = LocalDensity.current
-    val cssTypography =
-        remember(style, density.density, density.fontScale) { HtmlCssTypography(style, density) }
+    val cssTypography = rememberHtmlCssTypography(style, density)
     val minimumHeight = with(density) { 1.toDp() }
     val latestActions by rememberUpdatedState(actions)
     val viewportWidthCssPx = nativeHtmlViewportWidthCssPx()
@@ -396,7 +395,7 @@ internal fun HtmlElement.cssDimension(name: String): Float? =
     (cssProperty(name) ?: attr(name))?.trim()?.removeSuffix("px")?.toFloatOrNull()
 
 internal fun HtmlElement.isHidden(dark: Boolean): Boolean {
-    if (attr("hidden") != null) return true
+    if (attr("hidden") != null || hasClass("sr-only")) return true
     if (cssProperty("display") == "none" || cssProperty("visibility") == "hidden") return true
     if (hasClass("anchor") || hasClass("email-hidden-toggle") || hasClass("email-hidden-reply")) {
         return true

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlLineChange
 import moe.yumeyuka.markdown.core.HtmlNode
@@ -139,6 +140,7 @@ private val BlockSemantics =
         HtmlSemanticKind.SUGGESTION,
         HtmlSemanticKind.TASK_LIST_BLOCK,
         HtmlSemanticKind.MERMAID,
+        HtmlSemanticKind.FOOTNOTE,
     )
 private val BlockTags =
     setOf(
@@ -193,7 +195,7 @@ internal fun HtmlElement.nativeMargins(context: NativeHtmlRenderContext): Pair<D
                 ?.nativeMargins(context) ?: (0.dp to 0.dp)
         tag == "markdown-accessibility-table" -> 0.dp to spacing.blockGap
         hasClass("tlb-header-title") -> 0.dp to 0.dp
-        hasClass("markdown-alert-title") -> 0.dp to 4.dp
+        hasClass("markdown-alert-title") -> 0.dp to spacing.blockGap
         tag in ListTags && context.listDepth > 0 -> 0.dp to 0.dp
         hasClass("my-2") -> 8.dp to (if (hasClass("mb-0")) 0.dp else 8.dp)
         hasClass("mb-0") -> 0.dp to 0.dp
@@ -243,6 +245,24 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
             NativeHtmlAlert(element, aligned, modifier)
             return
         }
+        HtmlSemanticKind.FOOTNOTE -> {
+            val style = aligned.style
+            val size = style.typography.bodyFontSize * .75f
+            val notes = style.bodyStyle().copy(
+                fontSize = size,
+                lineHeight = size * style.typography.bodyLineHeightMultiplier,
+                color = style.palette.textSecondary,
+            )
+            NativeHtmlChildren(
+                element.children,
+                aligned.copy(textStyle = aligned.cssTypography.resolve(notes)),
+                modifier.fillMaxWidth().drawBehind {
+                    val stroke = style.spacing.borderWidth.toPx()
+                    drawLine(style.palette.border, Offset(0f, stroke / 2), Offset(this.size.width, stroke / 2), stroke)
+                }.padding(top = style.spacing.blockGap),
+            )
+            return
+        }
         HtmlSemanticKind.MERMAID -> {
             NativeMermaid(element, aligned, modifier)
             return
@@ -286,7 +306,7 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
                             Modifier.drawBehind {
                                     val width = context.style.spacing.borderWidth.toPx()
                                     drawLine(
-                                        context.style.palette.border,
+                                        context.style.palette.headingBorder,
                                         Offset(0f, size.height - width / 2),
                                         Offset(size.width, size.height - width / 2),
                                         width,
@@ -311,20 +331,30 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
                 NativeHtmlChildren(element.children, aligned, modifier)
                 return
             }
-            val title = element.hasClass("markdown-alert-title")
-            val base =
-                if (title)
-                    aligned.textStyle.copy(
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = aligned.textStyle.fontSize * 1f,
-                        color = aligned.style.alertColor(aligned.alertKind ?: "note"),
+            val alert = aligned.alertKind
+            if (alert != null && element.hasClass("markdown-alert-title")) {
+                val color = aligned.style.alertColor(alert)
+                val title = aligned.textStyle.copy(
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = aligned.textStyle.fontSize,
+                    color = color,
+                )
+                val icon = element.children.firstOrNull {
+                    it is HtmlElement && it.tag == "svg" && it.hasClass("octicon")
+                }
+                Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val slot = aligned.slots.icon
+                    val iconModifier = Modifier.size(16.dp)
+                    if (slot == null) NativeActionIcon("alert-$alert", color, iconModifier)
+                    else slot(NativeHtmlIconRequest(alert, tint = color, size = 16.dp), iconModifier)
+                    Spacer(Modifier.width(8.dp))
+                    NativeHtmlText(
+                        if (icon == null) element.children else element.children - icon,
+                        aligned.copy(textStyle = title),
+                        Modifier.weight(1f),
                     )
-                else aligned.textStyle
-            NativeHtmlText(
-                element.children,
-                aligned.copy(textStyle = base),
-                modifier.fillMaxWidth(),
-            )
+                }
+            } else NativeHtmlText(element.children, aligned, modifier.fillMaxWidth())
         }
         "pre" -> NativeHtmlCode(element, aligned, modifier)
         "blockquote" -> NativeHtmlQuote(element, aligned, modifier)
@@ -479,7 +509,7 @@ private fun NativeHtmlQuote(
                     cornerRadius = CornerRadius(radius, radius),
                 )
             }
-            .padding(start = padding),
+            .padding(start = padding + context.style.spacing.quoteBorderWidth, end = padding),
     )
 }
 
@@ -489,7 +519,8 @@ private fun NativeHtmlAlert(
     context: NativeHtmlRenderContext,
     modifier: Modifier,
 ) {
-    val color = context.style.alertColor(element.semantic.alert?.kind ?: "note")
+    val kind = element.semantic.alert?.kind ?: "note"
+    val color = context.style.palette.alertBorders[kind] ?: context.style.alertColor(kind)
     val border =
         context.cssTypography.emSpacing(
             context.textStyle.fontSize,
@@ -497,9 +528,7 @@ private fun NativeHtmlAlert(
         )
     NativeHtmlChildren(
         element.children,
-        context.copy(
-            alertKind = element.semantic.alert?.kind ?: "note",
-        ),
+        context.copy(alertKind = kind),
         modifier
             .fillMaxWidth()
             .drawBehind {
@@ -643,9 +672,9 @@ private fun nativeListIndent(element: HtmlElement, context: NativeHtmlRenderCont
             else value.dp
         }
     }
-    // assets 只覆盖 ul；ol 保留 Android WebView 实测的 UA 40 CSS px 缩进。
-    return if (element.tag == "ol") context.style.spacing.orderedListIndent
-    else
+    if (context.ancestorClasses.any { "footnotes" in it }) return 16.dp
+    val orderedIndent = context.style.spacing.orderedListIndent
+    return if (element.tag == "ol" && orderedIndent.isSpecified) orderedIndent else
         context.cssTypography.emSpacing(
             context.textStyle.fontSize,
             context.style.spacing.listIndentEm,
@@ -657,6 +686,11 @@ private fun nativeListMarker(element: HtmlElement, number: Int, depth: Int): Str
     if (element.tag == "ol") {
         val type =
             when (specified) {
+                null -> when (depth) {
+                    0 -> "1"
+                    1 -> "i"
+                    else -> "a"
+                }
                 "lower-alpha",
                 "lower-latin" -> "a"
                 "upper-alpha",

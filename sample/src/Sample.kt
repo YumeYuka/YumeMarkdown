@@ -30,7 +30,10 @@ import moe.yumeyuka.markdown.material3.material3HtmlStyles
 private val example = """
     # YumeMarkdown
 
-    [Jump to diagrams](#diagrams) · **bold**, *italic*, ~~removed~~, `code` and <kbd>Ctrl</kbd>
+    [Jump to diagrams](#diagrams) · **bold**, *italic*, ~~removed~~, `code` and <kbd>Ctrl</kbd>[^keys]
+
+    > [!TIP]
+    > Switch to **HTML** to compare the same alert.
 
     - [x] No server required
     - [ ] Edit this document
@@ -64,6 +67,8 @@ private val example = """
     </svg>
 
     <details><summary>More</summary><p>Rendered by Compose, without a WebView.</p></details>
+
+    [^keys]: Keyboard labels are preserved on every platform.
 """.trimIndent()
 
 @Composable
@@ -72,7 +77,19 @@ fun Sample() {
     var edit by remember { mutableStateOf(false) }
     var material by remember { mutableStateOf(false) }
     var markdown by remember { mutableStateOf(example) }
-    var html by remember { mutableStateOf("<h1>HTML</h1><p>Hello <strong>Compose</strong>!</p><details><summary>More</summary>Native content</details>") }
+    var html by remember {
+        mutableStateOf(
+            """
+            <h1>HTML</h1>
+            <div class="markdown-alert markdown-alert-tip">
+              <p class="markdown-alert-title">Tip</p>
+              <p>Switch to <strong>HTML</strong> to compare the same alert.</p>
+            </div>
+            <pre><code><span class="pl-k">fun</span> <span class="pl-en">greet</span>() = <span class="pl-s">"Hello!"</span></code></pre>
+            <details><summary>More</summary>Native content</details>
+            """.trimIndent(),
+        )
+    }
     var parser by remember { mutableStateOf(DocumentParser.Gfm) }
     val source = if (parser == DocumentParser.Html) html else markdown
     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {

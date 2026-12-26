@@ -1,14 +1,14 @@
 package moe.yumeyuka.markdown.compose
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.text.font.FontFamily
 import java.awt.datatransfer.StringSelection
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal actual fun nativeHtmlCodeClipEntry(label: String, text: String): ClipEntry =
     ClipEntry(StringSelection(text))
 
-private val appleKeyboard = System.getProperty("os.name").startsWith("Mac")
-
-internal actual fun nativeHtmlKeyLabel(text: String): String =
-    if (appleKeyboard) macKeyLabel(text) else text
+@Composable
+internal actual fun platformMonospace(): FontFamily = FontFamily.Monospace

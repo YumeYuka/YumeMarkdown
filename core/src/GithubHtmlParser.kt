@@ -16,14 +16,20 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 只消费服务端 HTML；不解析 Markdown、不执行脚本，也不请求网络。 */
+/** 服务端 HTML 与本地 Markdown 共用清洗和建模管线；不执行脚本，也不请求网络。 */
 object GithubHtmlParser {
-    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): Document {
+    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): Document =
+        parse(html, options, gfm = false)
+
+    internal fun parseMarkdown(html: String, options: HtmlParseOptions): Document =
+        parse(html, options, gfm = true)
+
+    private fun parse(html: String, options: HtmlParseOptions, gfm: Boolean): Document {
         require(options.maxHtmlBytes > 0 && options.maxNodes > 0 && options.maxDepth > 0)
         if (html.exceedsUtf8Limit(options.maxHtmlBytes)) {
             throw HtmlParseException("HTML 超过允许的字节数")
         }
-        return ParseSession(options).parse(html)
+        return ParseSession(options).parse(html, gfm)
     }
 }
 
@@ -65,13 +71,24 @@ private class ParseSession(private val options: HtmlParseOptions) {
     private var hasRemoteImages = false
     private var remainingNodes = options.maxNodes
 
-    fun parse(html: String): Document {
+    fun parse(html: String, gfm: Boolean): Document {
         val document = parseBody(html)
         document.outputSettings().prettyPrint(false)
         val body = document.body()
         validateTree(body)
+        if (gfm) {
+            if (':' in html) remainingNodes = expandGithubEmoji(body, remainingNodes)
+            remainingNodes = enrichGithubReferences(body, options, remainingNodes)
+        }
         sanitize(body)
         markViewerMentions(body)
+        if (isGithubConversation(options)) {
+            for (code in body.getElementsByTag("code")) {
+                if (code.parent()?.normalName() != "pre" && code.childNodeSize() == 1) {
+                    code.addClass("color-preview")
+                }
+            }
+        }
         val children = convertChildren(body, "n")
         return Document(
             children = children,

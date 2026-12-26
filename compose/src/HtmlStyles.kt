@@ -60,11 +60,14 @@ data class HtmlPalette(
     val syntaxColors: Map<String, Color> = emptyMap(),
     val syntaxBackgrounds: Map<String, Color> = emptyMap(),
     val referenceIconColors: Map<String, Color> = emptyMap(),
+    val inlineCodeBackground: Color = codeBackground,
+    val headingBorder: Color = border,
+    val alertBorders: Map<String, Color> = alertColors,
 ) {
     fun alertColor(kind: String): Color = alertColors[kind.lowercase()] ?: link
 }
 
-/** em 比例与 assets 的 markdown.css 保持一致，基准字号和字体交给宿主校准。 */
+/** 默认采用 GitHub markdown-body 的字号比例，宿主可替换基准字号和字体。 */
 @Immutable
 data class HtmlTypography(
     val bodyFontFamily: FontFamily = FontFamily.Default,
@@ -74,8 +77,8 @@ data class HtmlTypography(
     val headingLineHeightMultiplier: Float = 1.25f,
     val codeFontScale: Float = 0.85f,
     val codeLineHeightMultiplier: Float = 1.45f,
-    val kbdFontScale: Float = 0.84f,
-    val kbdLineHeightMultiplier: Float = 1.2f,
+    val kbdFontScale: Float = 11f / 16f,
+    val kbdLineHeightMultiplier: Float = 10f / 11f,
     val suggestionFontSize: TextUnit = 12.sp,
     val suggestionLineHeight: TextUnit = 20.sp,
 ) {
@@ -130,8 +133,8 @@ data class HtmlTypography(
         val size = bodyFontSize * kbdFontScale
         return textStyle(
             color = color,
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Medium,
+            fontFamily = codeFontFamily,
+            fontWeight = FontWeight.Normal,
             fontSize = size,
             lineHeight = size * kbdLineHeightMultiplier,
         )
@@ -170,20 +173,20 @@ data class HtmlSpacing(
     val headingTop: Dp = 24.dp,
     val headingBottom: Dp = 16.dp,
     val headingUnderlinePaddingEm: Float = 0.3f,
-    val listIndentEm: Float = 1.5f,
+    val listIndentEm: Float = 2f,
     val listItemGapEm: Float = 0.25f,
-    val orderedListIndent: Dp = 28.dp,
-    val nestedListItemMargin: Dp = 24.dp,
+    val orderedListIndent: Dp = Dp.Unspecified,
+    val nestedListItemMargin: Dp = 0.dp,
     val quotePaddingEm: Float = 1f,
     val quoteBorderWidth: Dp = 4.dp,
-    val quoteBorderRadius: Dp = 2.dp,
+    val quoteBorderRadius: Dp = 0.dp,
     val borderWidth: Dp = 1.dp,
     val tableCellHorizontal: Dp = 13.dp,
     val tableCellVertical: Dp = 6.dp,
     val codePadding: Dp = 16.dp,
-    val codeRadius: Dp = 12.dp,
-    val inlineCodeRadius: Dp = 5.dp,
-    val kbdRadius: Dp = 5.dp,
+    val codeRadius: Dp = 6.dp,
+    val inlineCodeRadius: Dp = 6.dp,
+    val kbdRadius: Dp = 6.dp,
     val alertHorizontalPadding: Dp = 16.dp,
     val alertVerticalPadding: Dp = 8.dp,
     val alertBorderWidthEm: Float = 0.25f,
@@ -192,7 +195,7 @@ data class HtmlSpacing(
     val suggestionNumberMinWidth: Dp = 40.dp,
     val suggestionNumberHorizontal: Dp = 8.dp,
     val horizontalRuleVertical: Dp = 24.dp,
-    val horizontalRuleHeightEm: Float = 0.25f,
+    val horizontalRuleHeightEm: Float = 1f / 16f,
     val definitionIndent: Dp = 16.dp,
 )
 
@@ -270,7 +273,9 @@ data class HtmlStyles(
             color = palette.mentionViewerForeground
             background = palette.mentionBackground
         }
-        if (classes.any { it in BoldSyntaxClasses }) fontWeight = FontWeight.Bold
+        if (classes.any { it in BoldSyntaxClasses } ||
+            ("pl-en" in classes && ancestorClasses.any { "pl-mh" in it })
+        ) fontWeight = FontWeight.Bold
         if ("pl-mi" in classes) fontStyle = FontStyle.Italic
         if ("pl-corl" in classes) textDecoration = TextDecoration.Underline
         when {
@@ -394,7 +399,7 @@ private fun compileSelectorRules(
                 leafClasses = leaf,
                 ancestorParts = if (parts.size > 1) parts.dropLast(1) else emptyList(),
                 color = color,
-                specificity = parts.size,
+                specificity = parts.sumOf { it.size },
                 order = order++,
             )
         grouped.getOrPut(leaf.first()) { ArrayList(2) }.add(rule)

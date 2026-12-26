@@ -1,0 +1,149 @@
+package moe.yumeyuka.markdown.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class GithubReferencesTest {
+    @Test
+    fun linksBareGfmEmailsWithoutARepository() {
+        val source = "Contact build+bot@example.org, a.b-c_d@a.b. Not broken@mail+bad.example or a@b.c-."
+        val document = MarkdownParser.parse(source)
+        assertEquals(
+            listOf("mailto:build+bot@example.org", "mailto:a.b-c_d@a.b"),
+            document.hrefs(),
+        )
+        assertEquals(source, document.plainText)
+        assertTrue(MarkdownParser.parse(source, flavor = MarkdownFlavor.COMMONMARK).hrefs().isEmpty())
+    }
+
+    @Test
+    fun linksMentionsIssuesAndCommitsInConversationProse() {
+        val document = MarkdownParser.parse(
+            "Ask **@Octocat** and @acme/triage-team about (#19), GH-20, other/tools.js#21, " +
+                "$CommitSha, other@$CommitSha, and other/tools.js@$CommitSha.",
+            HtmlParseOptions(pageUrl = "$Repo/pull/101/files#discussion_r23", viewerLogin = "octocat"),
+        )
+        assertEquals(
+            listOf(
+                "$Origin/Octocat",
+                "$Origin/orgs/acme/teams/triage-team",
+                "$Repo/issues/19",
+                "$Repo/issues/20",
+                "$Origin/other/tools.js/issues/21",
+                "$Repo/commit/$CommitSha",
+                "$Origin/other/widget/commit/$CommitSha",
+                "$Origin/other/tools.js/commit/$CommitSha",
+            ),
+            document.hrefs(),
+        )
+        assertTrue("user-mention-viewer" in document.links().first().attr("class").orEmpty().split(' '))
+        assertEquals(
+            "Ask @Octocat and @acme/triage-team about (#19), GH-20, other/tools.js#21, " +
+                "a5c3785, other@a5c3785, and other/tools.js@a5c3785.",
+            document.plainText,
+        )
+    }
+
+    @Test
+    fun shortensOnlyImplicitCleanGithubUrlsAndKeepsTheirDestinations() {
+        val issue = "$Repo/issues/12"
+        val pull = "$Origin/other/tools/pull/13"
+        val sameRepoPull = "$Origin/ACME/Widget/pull/14"
+        val comment = "$issue#issuecomment-123"
+        val query = "$issue?subject=preview"
+        val forkCommit = "$Origin/other/tools/commit/$CommitSha"
+        val explicit = "[$issue]($issue)"
+        val document = MarkdownParser.parse(
+            "$issue, $pull, <$sameRepoPull>, $comment, $query, $forkCommit, and $explicit.",
+            HtmlParseOptions(repositoryRootUrl = "$Repo/"),
+        )
+        assertEquals(listOf(issue, pull, sameRepoPull, comment, query, forkCommit, issue), document.hrefs())
+        assertEquals(
+            "#12, other/tools#13, #14, $comment, $query, other/tools@a5c3785, and $issue.",
+            document.plainText,
+        )
+    }
+
+    @Test
+    fun skipsCodeExistingLinksEscapedTokensAndFalsePositives() {
+        val source = """
+            Escaped: \@alice, \#123, octo\/repo#124, name\@example.org, &#64;bob, and &#35;125.
+            In code `@alice #126 $CommitSha` and <kbd>@alice</kbd>.
+            [@explicit #127](https://example.org) and https://example.org/path#128.
+            Not x@alice, @bad--login, @org/team/extra, what#129, /docs#130, foo/#131,
+            #12px, #123456hex, 1234567, deadbee, or a@broken+host.test.
+
+            ```text
+            @alice example.org/#132 x@example.com $CommitSha
+            ```
+
+            Real: @ok, #133, mail@example.net.
+        """.trimIndent()
+        val document = MarkdownParser.parse(source, HtmlParseOptions(pageUrl = "$Repo/issues/4"))
+        assertEquals(
+            listOf("https://example.org", "https://example.org/path#128", "$Origin/ok", "$Repo/issues/133", "mailto:mail@example.net"),
+            document.hrefs(),
+        )
+        assertTrue(document.plainText.contains("Escaped: @alice, #123, octo/repo#124, name@example.org, @bob, and #125."))
+        assertTrue(document.plainText.contains("@alice #126 $CommitSha"))
+    }
+
+    @Test
+    fun requiresGithubConversationContextForReferencesButNotForStandardAutolinks() {
+        val issue = "$Repo/issues/7"
+        val source = "@octocat #6 other/tools#7 $CommitSha $issue team@example.org"
+        val contexts = listOf(
+            HtmlParseOptions(),
+            HtmlParseOptions(pageUrl = "$Repo/blob/main/README.md", repositoryRootUrl = Repo),
+            HtmlParseOptions(pageUrl = "$Repo/wiki/References", repositoryRootUrl = Repo),
+            HtmlParseOptions(repositoryRootUrl = Repo, readme = true),
+            HtmlParseOptions(pageUrl = "$Origin/other/tools/issues/9", repositoryRootUrl = Repo),
+            HtmlParseOptions(pageUrl = "https://github.com.evil.test/acme/widget/issues/9", repositoryRootUrl = Repo),
+            HtmlParseOptions(repositoryRootUrl = "https://evil@github.com/acme/widget"),
+            HtmlParseOptions(repositoryRootUrl = "$Origin/acme/%77idget"),
+        )
+        for (options in contexts) {
+            val document = MarkdownParser.parse(source, options)
+            assertEquals(listOf(issue, "mailto:team@example.org"), document.hrefs(), options.toString())
+            assertEquals(source, document.plainText, options.toString())
+        }
+        val commonMark = MarkdownParser.parse(
+            source,
+            HtmlParseOptions(pageUrl = "$Repo/discussions/9"),
+            MarkdownFlavor.COMMONMARK,
+        )
+        assertTrue(commonMark.hrefs().isEmpty())
+        assertEquals(source, commonMark.plainText)
+    }
+
+    @Test
+    fun retainsProseWhenLinksWouldExceedTheNodeOrDepthBudget() {
+        for (options in listOf(
+            HtmlParseOptions(repositoryRootUrl = Repo, maxNodes = 3),
+            HtmlParseOptions(repositoryRootUrl = Repo, maxDepth = 2),
+        )) {
+            val document = MarkdownParser.parse("#19 #20", options)
+            assertEquals("#19 #20", document.plainText)
+            assertTrue(document.links().isEmpty())
+        }
+    }
+
+    private fun Document.hrefs(): List<String> = links().mapNotNull { it.attr("href") }
+
+    private fun Document.links(): List<HtmlElement> = buildList {
+        fun visit(nodes: List<HtmlNode>) {
+            for (node in nodes) if (node is HtmlElement) {
+                if (node.tag == "a") add(node)
+                visit(node.children)
+            }
+        }
+        visit(children)
+    }
+
+    private companion object {
+        const val Origin = "https://github.com"
+        const val Repo = "$Origin/acme/widget"
+        const val CommitSha = "a5c3785ed8d6a35868bc169f07e40e889087fd2e"
+    }
+}

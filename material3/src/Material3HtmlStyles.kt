@@ -47,6 +47,7 @@ fun material3HtmlStyles(
                 codeBackground = colors.surfaceContainer,
                 isDark = dark,
                 syntaxColors = MarkdownDefaults.githubPalette(dark).syntaxColors,
+                syntaxBackgrounds = MarkdownDefaults.githubPalette(dark).syntaxBackgrounds,
                 quoteBorder = colors.outline,
                 mention = colors.primary,
                 mentionViewerForeground = colors.onPrimaryContainer,

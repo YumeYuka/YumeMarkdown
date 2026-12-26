@@ -209,8 +209,7 @@ fun rememberNativeHtmlBlocksState(
     val requesters =
         remember(content, documentRevision) { mutableMapOf<String, BringIntoViewRequester>() }
     val layoutCache = rememberNativeHtmlLayoutCache(content, documentRevision)
-    val cssTypography =
-        remember(style, density.density, density.fontScale) { HtmlCssTypography(style, density) }
+    val cssTypography = rememberHtmlCssTypography(style, density)
     val slices =
         remember(content, style.palette.isDark) {
             nativeHtmlBlockSlices(content, style.palette.isDark)

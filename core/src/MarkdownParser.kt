@@ -11,8 +11,11 @@ import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkerProcessor
 import org.intellij.markdown.parser.MarkerProcessorFactory
 import org.intellij.markdown.parser.ProductionHolder
+import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
 import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
 import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
+import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
+import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 import org.intellij.markdown.parser.MarkdownParser as IntelliJMarkdownParser
 
 /** The Markdown grammar used for local documents. */
@@ -33,25 +36,36 @@ object MarkdownParser {
             throw HtmlParseException("Markdown 超过允许的字节数")
         }
         val source = markdown.replace("\r\n", "\n").replace('\r', '\n').replace('\u0000', '\uFFFD')
+        val github = flavor == MarkdownFlavor.GFM
+        val mayHaveFootnotes = github && "[^" in source
         val descriptor = when (flavor) {
             MarkdownFlavor.COMMONMARK -> CommonMarkFlavourDescriptor(useSafeLinks = false)
             MarkdownFlavor.GFM -> GFMFlavourDescriptor(
                 useSafeLinks = false,
+                // The URL policy accepts only HTTPS; bare www links must remain clickable.
                 makeHttpsAutoLinks = true,
+                // MarkdownTagRenderer applies the GFM tag filter outside inline SVG.
                 useTagFilter = false,
             )
         }
         val budget = MarkdownBudget(source.length, options)
         val boundedDescriptor = object : MarkdownFlavourDescriptor by descriptor {
             override val sequentialParserManager = object : SequentialParserManager() {
-                private val parsers = descriptor.sequentialParserManager.getParserSequence().map { parser ->
-                    // Both stock lexers recognize angle-bracket addresses; include their token in the autolink pass.
-                    if (parser !is AutolinkParser) parser
-                    else AutolinkParser(buildList {
-                        add(MarkdownTokenTypes.AUTOLINK)
-                        add(MarkdownTokenTypes.EMAIL_AUTOLINK)
-                        if (flavor == MarkdownFlavor.GFM) add(GFMTokenTypes.GFM_AUTOLINK)
-                    })
+                private val parsers = buildList {
+                    for (parser in descriptor.sequentialParserManager.getParserSequence()) {
+                        if (mayHaveFootnotes && parser is ReferenceLinkParser) add(FootnoteReferenceParser)
+                        if (github && parser is EmphasisLikeParser) {
+                            // GitHub accepts ~text~ and ~~text~~, but not the IDE's ==mark== extension.
+                            add(EmphasisLikeParser(EmphStrongDelimiterParser(), GithubStrikethrough))
+                            continue
+                        }
+                        // Both stock lexers recognize angle-bracket addresses; include their token in the autolink pass.
+                        add(if (parser !is AutolinkParser) parser else AutolinkParser(buildList {
+                            add(MarkdownTokenTypes.AUTOLINK)
+                            add(MarkdownTokenTypes.EMAIL_AUTOLINK)
+                            if (github) add(GFMTokenTypes.GFM_AUTOLINK)
+                        }))
+                    }
                 }
 
                 override fun getParserSequence() = parsers
@@ -60,7 +74,8 @@ object MarkdownParser {
             override val markerProcessorFactory = object : MarkerProcessorFactory {
                 override fun createMarkerProcessor(productionHolder: ProductionHolder): MarkerProcessor<*> {
                     budget.production = productionHolder
-                    return descriptor.markerProcessorFactory.createMarkerProcessor(productionHolder)
+                    return if (github) GithubMarkerProcessor(productionHolder, options.maxDepth)
+                    else descriptor.markerProcessorFactory.createMarkerProcessor(productionHolder)
                 }
             }
         }
@@ -71,7 +86,8 @@ object MarkdownParser {
         ).buildMarkdownTreeFromString(source as CharSequence)
         budget.checkTree(tree)
         // Inert intermediate markup goes through the same URL, HTML and SVG policies as server HTML.
-        return GithubHtmlParser.parse(generateMarkdownHtml(source, tree, descriptor, options), options)
+        val html = generateMarkdownHtml(source, tree, descriptor, options, github, mayHaveFootnotes)
+        return if (github) GithubHtmlParser.parseMarkdown(html, options) else GithubHtmlParser.parse(html, options)
     }
 }
 

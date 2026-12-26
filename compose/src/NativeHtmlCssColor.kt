@@ -3,6 +3,28 @@ package moe.yumeyuka.markdown.compose
 import androidx.compose.ui.graphics.Color
 import kotlin.math.roundToInt
 
+private val GithubRgb = Regex("""rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)""", RegexOption.IGNORE_CASE)
+private val GithubHsl = Regex("""hsl\(\s*(\d{1,3})\s*,\s*(\d{1,3})%\s*,\s*(\d{1,3})%\s*\)""", RegexOption.IGNORE_CASE)
+
+/** GitHub color chips are stricter than general HTML colors (no names, alpha, or outer spaces). */
+internal fun githubColorPreview(text: String): Color? {
+    if (text.length !in 7..64) return null
+    if (text.length == 7 && text[0] == '#') return parseHexColor(text.substring(1))
+    val rgb = GithubRgb.matchEntire(text)?.groupValues
+    if (rgb != null) {
+        val r = rgb[1].toInt()
+        val g = rgb[2].toInt()
+        val b = rgb[3].toInt()
+        return if (maxOf(r, g, b) <= 255) Color(r, g, b) else null
+    }
+    val hsl = GithubHsl.matchEntire(text)?.groupValues ?: return null
+    val h = hsl[1].toInt()
+    val s = hsl[2].toInt()
+    val l = hsl[3].toInt()
+    if (h > 360 || s > 100 || l > 100) return null
+    return Color.hsl(h.toFloat(), s / 100f, l / 100f)
+}
+
 /**
  * 解析 HTML `color` / `background-color` 的常见写法。
  *

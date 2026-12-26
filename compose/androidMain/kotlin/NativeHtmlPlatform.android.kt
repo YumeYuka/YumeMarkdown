@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
@@ -20,10 +21,11 @@ import kotlin.math.ceil
 internal actual val defaultHtmlPlatformTextStyle: PlatformTextStyle? =
     PlatformTextStyle(includeFontPadding = false)
 
+@Composable
+internal actual fun platformMonospace(): FontFamily = FontFamily.Monospace
+
 internal actual fun nativeHtmlCodeClipEntry(label: String, text: String): ClipEntry =
     ClipEntry(ClipData.newPlainText(label, text))
-
-internal actual fun nativeHtmlKeyLabel(text: String): String = macKeyLabel(text)
 
 internal actual fun nativeHtmlRenderedTabWidth(width: Float): Float = ceil(width)
 

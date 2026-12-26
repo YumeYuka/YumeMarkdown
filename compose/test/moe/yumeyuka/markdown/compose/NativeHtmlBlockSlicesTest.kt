@@ -11,13 +11,7 @@ import org.junit.Test
 
 class NativeHtmlBlockSlicesTest {
     @Test
-    fun macKeyLabelsPreserveShortcutMeaning() {
-        assertEquals("⌃", macKeyLabel("Ctrl"))
-        assertEquals("⌘⇧P", macKeyLabel("Command + Shift + P"))
-        assertEquals("⌥↩", macKeyLabel("Option+Enter"))
-        assertEquals("C++", macKeyLabel("C++"))
-        assertEquals("A+B", macKeyLabel("A+B"))
-        assertEquals("Home", macKeyLabel("Home"))
+    fun keyboardMarkupKeepsTheAuthorsShortcut() {
         assertEquals("Ctrl+C", GithubHtmlParser.parse("<kbd>Ctrl</kbd>+<kbd>C</kbd>").plainText)
     }
 

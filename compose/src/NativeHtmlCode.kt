@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
@@ -111,29 +109,32 @@ internal fun NativeHtmlCode(
             copied = 0
         }
     }
-    Column(
+    Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(style.spacing.codeRadius))
             .background(palette.codeBackground),
     ) {
+        val scrolling =
+            if (wrapped) Modifier
+            else Modifier.markdownScrollIndicator(scroll, palette.textSecondary).horizontalScroll(scroll)
+        Box(Modifier.weight(1f).then(scrolling)) {
+            NativeHtmlText(
+                children,
+                code,
+                Modifier.padding(style.spacing.codePadding),
+                preserveWhitespace = true,
+                codeLanguage = language,
+            )
+        }
         if (strings.copyCode.isNotBlank() && raw.isNotBlank()) {
             val clipboard = LocalClipboard.current
             val scope = rememberCoroutineScope()
             DisableSelection {
                 Row(
-                    Modifier.fillMaxWidth()
-                        .background(palette.textSecondary.copy(alpha = .065f))
-                        .padding(start = style.spacing.codePadding, end = 2.dp),
+                    Modifier.padding(top = 6.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BasicText(
-                        language.orEmpty(),
-                        Modifier.weight(1f),
-                        style = code.textStyle.copy(color = palette.textSecondary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                     if (strings.wrapCode.isNotBlank())
                         CodeAction(
                             context,
@@ -158,20 +159,6 @@ internal fun NativeHtmlCode(
                 }
             }
         }
-        val scrolling =
-            if (wrapped) Modifier
-            else
-                Modifier.markdownScrollIndicator(scroll, palette.textSecondary)
-                    .horizontalScroll(scroll)
-        Box(Modifier.fillMaxWidth().then(scrolling)) {
-            NativeHtmlText(
-                children,
-                code,
-                Modifier.padding(style.spacing.codePadding),
-                preserveWhitespace = true,
-                codeLanguage = language,
-            )
-        }
     }
 }
 
@@ -186,8 +173,8 @@ private fun CodeAction(
     val palette = context.style.palette
     val tint = if (active) palette.link else palette.textSecondary
     Box(
-        Modifier.size(40.dp)
-            .clip(RoundedCornerShape(10.dp))
+        Modifier.size(36.dp)
+            .clip(RoundedCornerShape(6.dp))
             .semantics { contentDescription = label }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -211,6 +198,46 @@ internal fun NativeActionIcon(name: String, tint: Color, modifier: Modifier) {
             drawLine(tint, Offset(x * unit, y * unit), Offset(x2 * unit, y2 * unit), 1.5f * unit, StrokeCap.Round)
         }
         when (name) {
+            "alert-note" -> {
+                drawCircle(tint, 7 * unit, style = Stroke(1.5f * unit))
+                drawCircle(tint, unit, Offset(8 * unit, 5 * unit))
+                line(7, 8, 8, 8)
+                line(8, 8, 8, 11)
+                line(7, 11, 9, 11)
+            }
+            "alert-tip" -> {
+                drawCircle(tint, 5 * unit, Offset(8 * unit, 6 * unit), style = Stroke(1.5f * unit))
+                line(6, 11, 6, 12)
+                line(10, 11, 10, 12)
+                line(6, 14, 10, 14)
+            }
+            "alert-important" -> {
+                drawRoundRect(tint, Offset(unit, unit), Size(14 * unit, 11 * unit),
+                    CornerRadius(2 * unit), style = Stroke(1.5f * unit))
+                line(4, 12, 4, 15)
+                line(4, 15, 7, 12)
+                line(8, 4, 8, 6)
+                drawCircle(tint, unit, Offset(8 * unit, 9 * unit))
+            }
+            "alert-warning", "alert-caution" -> {
+                if (name == "alert-warning") {
+                    line(8, 1, 1, 14)
+                    line(1, 14, 15, 14)
+                    line(15, 14, 8, 1)
+                    line(8, 6, 8, 9)
+                } else {
+                    line(5, 1, 11, 1)
+                    line(11, 1, 15, 5)
+                    line(15, 5, 15, 11)
+                    line(15, 11, 11, 15)
+                    line(11, 15, 5, 15)
+                    line(5, 15, 1, 11)
+                    line(1, 11, 1, 5)
+                    line(1, 5, 5, 1)
+                    line(8, 4, 8, 8)
+                }
+                drawCircle(tint, unit, Offset(8 * unit, 11.5f * unit))
+            }
             "copy" -> {
                 drawRoundRect(
                     tint, Offset(5 * unit, 5 * unit), Size(9 * unit, 10 * unit),
