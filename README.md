@@ -85,4 +85,4 @@ Windows 使用 `gradlew.bat`。macOS 上执行 `./gradlew :sample:linkDebugFrame
 
 ## 许可证
 
-YumeMarkdown 采用 [GNU Affero 通用公共许可证第 3 版（AGPLv3）](LICENSE)。
+YumeMarkdown 采用 [Apache License 2.0](LICENSE)。[gemoji 表情数据](core/src/GithubEmojiAliases.kt) 和 [JetBrains Mono 字体](compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt) 分别遵循 MIT 和 SIL OFL 1.1 许可证。
