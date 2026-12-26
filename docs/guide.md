@@ -1,0 +1,156 @@
+# YumeMarkdown usage guide
+
+[Project home](../README.md) · **English** · [简体中文](guide.zh-CN.md)
+
+[Rendering](#choose-a-renderer) · [GitHub context](#supply-github-page-context) · [Customization](#customize-rendering) · [Adapters](#add-optional-adapters) · [Limits](#offline-behavior-and-limits) · [Examples](#run-the-example-app) · [Contributing](#contributing)
+
+## Choose a renderer
+
+Use `Markdown` when the parent owns scrolling. Use `LazyMarkdown` for a standalone reader: it owns the scroll container and composes document blocks lazily. Both default to GitHub Flavored Markdown (GFM). Pass `DocumentParser.CommonMark` to omit the GFM extensions or `DocumentParser.Html` for an HTML fragment, such as one returned by the GitHub API.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import moe.yumeyuka.markdown.compose.LazyMarkdown
+import moe.yumeyuka.markdown.core.DocumentParser
+
+@Composable
+fun Reader(source: String, isHtml: Boolean) {
+    LazyMarkdown(
+        content = source,
+        parser = if (isHtml) DocumentParser.Html else DocumentParser.Gfm,
+    )
+}
+```
+
+For a non-scrolling HTML fragment, use `Html(content = source)`. For an already parsed `Document`, use `MarkdownDocument(document)` or `LazyMarkdown(document)`; neither reparses the source. If you only need the immutable document tree, use [`core`](../core) without Compose. The `compose` module already exposes `core` to consumers.
+
+## Supply GitHub page context
+
+The same text can mean different things in a README and a comment. For example, `#42` in a comment can link to an issue in the current repository. Pass the page URL in `HtmlParseOptions`; no GitHub token or API call is needed to interpret it.
+
+```kotlin
+import moe.yumeyuka.markdown.core.HtmlParseOptions
+import moe.yumeyuka.markdown.core.MarkdownParser
+
+fun parseComment(source: String) = MarkdownParser.parse(
+    markdown = source,
+    options = HtmlParseOptions(pageUrl = "https://github.com/octocat/Hello-World/issues/1"),
+)
+```
+
+- Issue, pull request, and discussion URLs enable comment-style line breaks, repository references, and inline color previews.
+- If you only know the repository URL, set `repositoryRootUrl`. Set `readme = true` for a README to keep repository references as plain text.
+- `MarkdownParser.parse` is synchronous. For large documents, parse off the UI thread where the target supports it, or use `rememberMarkdownDocument` in Compose to handle `MarkdownState.Loading`, `Ready`, and `Failed` yourself.
+
+## Put a document in an existing lazy list
+
+Use the `markdown` extension to make the document’s blocks items in the host `LazyColumn`. The post and its comments then scroll together, without a second vertical scroll container. If the list contains more than one document, give each a unique, stable key.
+
+```kotlin
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import moe.yumeyuka.markdown.compose.MarkdownDefaults
+import moe.yumeyuka.markdown.compose.markdown
+import moe.yumeyuka.markdown.compose.rememberNativeHtmlBlocksState
+import moe.yumeyuka.markdown.core.Document
+
+@Composable
+fun ThreadBody(documentKey: String, document: Document, comments: List<String>) {
+    val blocks = rememberNativeHtmlBlocksState(
+        content = document,
+        style = MarkdownDefaults.style(),
+        actions = MarkdownDefaults.actions(),
+    )
+    LazyColumn {
+        markdown(key = documentKey, state = blocks)
+        items(comments.size) { index -> BasicText(comments[index]) }
+    }
+}
+```
+
+## Customize rendering
+
+| To customize | Use |
+| --- | --- |
+| Light or dark mode, colors, typography, spacing, or UI strings | [`MarkdownDefaults.style(dark = true)`](../compose/src/commonMain/kotlin/MarkdownDefaults.kt) and [`HtmlStyles`](../compose/src/commonMain/kotlin/HtmlStyles.kt) |
+| Link handling, task checkbox changes, or rendering errors | `onOpenLink`, `onTaskChanged`, or `onError` in [`NativeHtmlActions`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
+| Images, media, icons, or action buttons | [`NativeHtmlSlots`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
+| Block rendering or syntax highlighting | `renderBlock` or `highlight` in [`MarkdownExtension`](../compose/src/commonMain/kotlin/MarkdownExtension.kt). Put custom extensions before `MarkdownDefaults.extensions` to keep the built-in fallbacks. |
+| Math, Mermaid, or SVG | Set `math`, `mermaid`, or `svg` to `false` in [`HtmlParseOptions.features`](../core/src/commonMain/kotlin/HtmlModel.kt) to disable the corresponding feature. |
+
+## Add optional adapters
+
+Add the adapter you need under the Maven group `moe.yumeyuka.markdown` to your Compose module’s `commonMain` dependencies.
+
+| Module | How to use it |
+| --- | --- |
+| [`material3`](../material3) | Pass `material3HtmlStyles()` as `style` under your app’s `MaterialTheme`. |
+| [`coil`](../coil) | Pass `coilHtmlSlots()` as `slots` to load images with Coil 3. |
+| [`sketch`](../sketch) | Pass `sketchHtmlSlots()` as `slots` to load images with Sketch 4. |
+
+Pick one image adapter, or supply your own `NativeHtmlSlots.image`. Android apps need the `INTERNET` permission for remote images; browser requests are subject to cross-origin restrictions. Inline SVG does not need an image adapter.
+
+For example, with `material3` and `coil` on the classpath:
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import moe.yumeyuka.markdown.coil.coilHtmlSlots
+import moe.yumeyuka.markdown.compose.Markdown
+import moe.yumeyuka.markdown.material3.material3HtmlStyles
+
+@Composable
+fun ThemedArticle(source: String) {
+    val slots = remember { coilHtmlSlots() }
+    Markdown(content = source, style = material3HtmlStyles(), slots = slots)
+}
+```
+
+### Use a local Maven repository
+
+As an alternative to the composite build in the [README](../README.md), run `./gradlew publishToMavenLocal` from the YumeMarkdown checkout. Remove `includeBuild` for YumeMarkdown, add `mavenLocal()` to your app’s dependency repositories, and use versioned coordinates, for example `implementation("moe.yumeyuka.markdown:compose:0.1.0-SNAPSHOT")`. Use the `VERSION_NAME` in [gradle.properties](../gradle.properties) for your checkout, including for any adapters.
+
+## Offline behavior and limits
+
+Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does not render full web pages or execute scripts. It does not contact GitHub to resolve short commit hashes, check permissions or reference status, or expand custom autolinks. Image loading, if configured, is separate from parsing.
+
+| Content | Coverage |
+| --- | --- |
+| Syntax highlighting | Preserves GitHub’s `pl-*` classes in HTML. Built-in highlighting covers Kotlin, Java, JS/TS, Python, C/C++, SQL, Diff, and more. Unknown languages and blocks that exceed the highlighting limits display as plain code. |
+| Math | Inline and display math, including `math` fences. Supports fractions, roots, sums, matrices, and more. Each expression is limited to 1,024 characters. |
+| Mermaid | Flowcharts and basic sequence diagrams. Flowcharts support up to 32 nodes and 48 edges. Unsupported diagrams display as source. |
+| SVG | Static graphics and a subset of CSS keyframe and SMIL animations. Text uses system fonts. Embedded web fonts, complex `foreignObject` layouts, and the full browser CSS cascade are not supported. |
+
+## Run the example app
+
+The [example app](../example/shared/src/commonMain/kotlin/Sample.kt) lets you edit source, compare GFM, CommonMark, and HTML, and switch between GitHub and Material 3 styles in light or dark mode.
+
+Building from source requires JDK 21 and Android SDK Platform 37.2. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties` at the repository root. JS and Wasm tasks also require Node.js 24 and npm. Run commands from the YumeMarkdown root; on Windows use `gradlew.bat` instead of `./gradlew`.
+
+| Target | Command |
+| --- | --- |
+| Launch the desktop app | `./gradlew :example:shared:run` |
+| Start the browser development server | `./gradlew :example:shared:wasmJsBrowserDevelopmentRun` |
+| Build the Android debug APK | `./gradlew :example:android:assembleDebug` |
+| Build the iOS simulator framework (macOS and Xcode) | `./gradlew :example:shared:linkDebugFrameworkIosSimulatorArm64` |
+
+The iOS task builds a framework, not a standalone app. Link it into an Xcode host app, import `YumeMarkdownSample` in Swift, and present the view controller returned by [`MainKt.mainViewController()`](../example/shared/src/iosMain/kotlin/Main.kt).
+
+## Contributing
+
+For rendering reports, include the smallest Markdown or HTML input that reproduces the issue, the target platform, the expected result, and a screenshot of the actual output. For parser or layout changes, add a regression test and run the relevant tasks:
+
+```sh
+./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
+./gradlew :compose:desktopTest :compose:testAndroidHostTest
+```
+
+The [verification workflow](../.github/workflows/verify.yml) checks the library and examples. Its **Artifacts** section includes `yumemarkdown-android-debug` and `yumemarkdown-web`. The separate [release workflow](../.github/workflows/release.yml) stages a version for review only after the same commit has passed verification on `main`.
+
+## Licenses
+
+YumeMarkdown is licensed under [BSD-3-Clause-Clear](../LICENSE), which grants no express or implied patent rights.
+
+- [gemoji data](../core/src/commonMain/kotlin/GithubEmojiAliases.kt): [MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
+- JetBrains Mono font: [SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)

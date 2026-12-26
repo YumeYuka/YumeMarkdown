@@ -6,16 +6,17 @@
  */
 
 plugins {
-    kotlin("multiplatform")
-    id("com.android.kotlin.multiplatform.library")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin {
     android {}
     sourceSets.commonMain.dependencies {
-        api(project(":compose"))
-        api("io.github.panpf.sketch4:sketch-compose:4.7.0")
-        implementation("io.github.panpf.sketch4:sketch-http-ktor3:4.7.0")
+        api(projects.compose)
+        api(libs.sketch.compose)
+        implementation(libs.sketch.network)
     }
 }

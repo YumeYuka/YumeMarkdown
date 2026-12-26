@@ -10,10 +10,10 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
-    kotlin("multiplatform")
-    id("com.android.kotlin.multiplatform.library")
-    id("org.jetbrains.compose")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
 }
 
 kotlin {
@@ -30,16 +30,13 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":compose"))
-            implementation(project(":material3"))
-            implementation("org.jetbrains.compose.material3:material3:1.13.0")
+            implementation(projects.compose)
+            implementation(projects.material3)
+            implementation(libs.compose.material3)
         }
         named("desktopMain") {
-            kotlin.srcDir("desktopMain/kotlin")
-            dependencies { implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0") }
+            dependencies { implementation(libs.coroutines.swing) }
         }
-        iosMain { kotlin.srcDir("iosMain/kotlin") }
-        wasmJsMain { kotlin.srcDir("wasmJsMain/kotlin") }
     }
 }
 

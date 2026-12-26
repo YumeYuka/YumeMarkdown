@@ -1,0 +1,71 @@
+# Copyright (c) 2026 YumeYuka
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+name: Stage Maven Central Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version to stage (for example, 1.2.3)'
+        required: true
+        type: string
+permissions: {}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Require verification of the selected main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Run this workflow from main.'
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Use an X.Y.Z release version.'
+            exit 1
+          fi
+          verified_run=$(gh api --method GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs" \
+            -f branch=main -f event=push -f status=success -f head_sha="$GITHUB_SHA" \
+            -F per_page=1 --jq '.workflow_runs[0].html_url // ""')
+          if [[ -z "$verified_run" ]]; then
+            echo "::error::No successful verification on main for $GITHUB_SHA."
+            exit 1
+          fi
+          echo "Verified by $verified_run"
+  stage:
+    needs: validate
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-37.2'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Stage signed artifacts for review on Maven Central
+        env:
+          VERSION: ${{ inputs.version }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
+        run: >-
+          bash gradlew publishToMavenCentral -PsignAllPublications=true
+          -PmavenCentralAutomaticPublishing=false -PVERSION_NAME="$VERSION" --no-configuration-cache

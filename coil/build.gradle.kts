@@ -6,22 +6,23 @@
  */
 
 plugins {
-    kotlin("multiplatform")
-    id("com.android.kotlin.multiplatform.library")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin {
     android {}
-    sourceSets.commonMain.dependencies {
-        api(project(":compose"))
-        api("io.coil-kt.coil3:coil-compose:3.6.0")
-        implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.0")
-    }
     sourceSets {
-        androidMain.dependencies { implementation("io.ktor:ktor-client-android:3.4.3") }
-        named("desktopMain") { dependencies { implementation("io.ktor:ktor-client-java:3.4.3") } }
-        iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.4.3") }
-        wasmJsMain.dependencies { implementation("io.ktor:ktor-client-js:3.4.3") }
+        commonMain.dependencies {
+            api(projects.compose)
+            api(libs.coil.compose)
+            implementation(libs.coil.network)
+        }
+        androidMain.dependencies { implementation(libs.ktor.android) }
+        named("desktopMain") { dependencies { implementation(libs.ktor.java) } }
+        iosMain.dependencies { implementation(libs.ktor.darwin) }
+        wasmJsMain.dependencies { implementation(libs.ktor.js) }
     }
 }

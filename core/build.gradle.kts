@@ -12,10 +12,13 @@
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-plugins { kotlin("multiplatform") }
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.maven.publish)
+}
 
 kotlin {
-    jvm { compilerOptions.jvmTarget.set(JvmTarget.JVM_21) }
+    jvm { compilerOptions.jvmTarget.set(JvmTarget.fromTarget(libs.versions.jvm.get())) }
     js { nodejs() }
     wasmJs { nodejs() }
     iosArm64()
@@ -32,20 +35,11 @@ kotlin {
     }
 
     sourceSets {
-        commonMain {
-            kotlin.setSrcDirs(listOf("src"))
-            kotlin.exclude("test/**")
-            dependencies {
-                implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
-                implementation("org.jetbrains:markdown:0.7.18")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-            }
+        commonMain.dependencies {
+            implementation(libs.ksoup)
+            implementation(libs.markdown)
+            implementation(libs.serialization.json)
         }
-        commonTest {
-            kotlin.srcDirs("src/test/kotlin", "commonTest/kotlin")
-            dependencies { implementation(kotlin("test")) }
-        }
-        jvmMain { kotlin.srcDir("jvmMain/kotlin") }
-        named("nonJvmMain") { kotlin.srcDir("nonJvmMain/kotlin") }
+        commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

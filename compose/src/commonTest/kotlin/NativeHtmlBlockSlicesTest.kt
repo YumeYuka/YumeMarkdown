@@ -8,13 +8,13 @@
 package moe.yumeyuka.markdown.compose
 
 import androidx.compose.ui.text.style.TextAlign
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import moe.yumeyuka.markdown.core.GithubHtmlParser
 import moe.yumeyuka.markdown.core.HtmlElement
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class NativeHtmlBlockSlicesTest {
     @Test

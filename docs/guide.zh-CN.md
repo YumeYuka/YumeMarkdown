@@ -1,0 +1,156 @@
+# YumeMarkdown 使用指南
+
+[项目主页](../README.zh-CN.md) · [English](guide.md) · **简体中文**
+
+[渲染](#选择渲染方式) · [GitHub 上下文](#提供-github-页面上下文) · [自定义](#自定义渲染) · [适配器](#添加可选适配器) · [限制](#离线行为与限制) · [示例](#运行示例应用) · [贡献](#参与贡献)
+
+## 选择渲染方式
+
+由父容器负责滚动时，使用 `Markdown`。独立的整页阅读器可用 `LazyMarkdown`，它自带滚动容器，按需渲染文档块。两者默认使用 GitHub Flavored Markdown（GFM）。不需要 GFM 扩展时传入 `DocumentParser.CommonMark`；显示 HTML 片段（例如 GitHub API 的返回内容）时传入 `DocumentParser.Html`。
+
+```kotlin
+import androidx.compose.runtime.Composable
+import moe.yumeyuka.markdown.compose.LazyMarkdown
+import moe.yumeyuka.markdown.core.DocumentParser
+
+@Composable
+fun Reader(source: String, isHtml: Boolean) {
+    LazyMarkdown(
+        content = source,
+        parser = if (isHtml) DocumentParser.Html else DocumentParser.Gfm,
+    )
+}
+```
+
+显示无需独立滚动的 HTML 片段时，可用 `Html(content = source)`。已有解析好的 `Document` 时，使用 `MarkdownDocument(document)` 或 `LazyMarkdown(document)`，两者都不会重新解析源码。若只需要不可变的文档树，可单独使用不依赖 Compose 的 [`core`](../core)。`compose` 已将 `core` 作为 API 依赖导出，无需重复声明。
+
+## 提供 GitHub 页面上下文
+
+同一段文字在 README 和评论中的含义可能不同。例如，评论里的 `#42` 可以链接到当前仓库的 Issue。通过 `HtmlParseOptions` 传入页面 URL 即可识别这些引用，无需 GitHub 令牌或 API 请求。
+
+```kotlin
+import moe.yumeyuka.markdown.core.HtmlParseOptions
+import moe.yumeyuka.markdown.core.MarkdownParser
+
+fun parseComment(source: String) = MarkdownParser.parse(
+    markdown = source,
+    options = HtmlParseOptions(pageUrl = "https://github.com/octocat/Hello-World/issues/1"),
+)
+```
+
+- Issue、Pull Request 和 Discussion 页面的 URL 会启用评论换行、仓库引用和行内颜色预览。
+- 如果只知道仓库地址，请设置 `repositoryRootUrl`。渲染 README 时设置 `readme = true`，可将仓库引用保留为纯文本。
+- `MarkdownParser.parse` 是同步调用。处理长文档时，在目标平台支持的情况下将解析放到后台线程，或在 Compose 中用 `rememberMarkdownDocument` 自行处理 `MarkdownState.Loading`、`Ready` 和 `Failed` 状态。
+
+## 把正文插入已有懒列表
+
+使用 `markdown` 扩展函数，把文档块作为现有 `LazyColumn` 的条目。这样正文和评论能一起滚动，无需嵌套纵向滚动容器。同一列表中有多篇文档时，请为每篇文档提供唯一且稳定的键。
+
+```kotlin
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import moe.yumeyuka.markdown.compose.MarkdownDefaults
+import moe.yumeyuka.markdown.compose.markdown
+import moe.yumeyuka.markdown.compose.rememberNativeHtmlBlocksState
+import moe.yumeyuka.markdown.core.Document
+
+@Composable
+fun ThreadBody(documentKey: String, document: Document, comments: List<String>) {
+    val blocks = rememberNativeHtmlBlocksState(
+        content = document,
+        style = MarkdownDefaults.style(),
+        actions = MarkdownDefaults.actions(),
+    )
+    LazyColumn {
+        markdown(key = documentKey, state = blocks)
+        items(comments.size) { index -> BasicText(comments[index]) }
+    }
+}
+```
+
+## 自定义渲染
+
+| 需求 | 入口 |
+| --- | --- |
+| 设置明暗模式、配色、排版、间距或界面文案 | [`MarkdownDefaults.style(dark = true)`](../compose/src/commonMain/kotlin/MarkdownDefaults.kt) 和 [`HtmlStyles`](../compose/src/commonMain/kotlin/HtmlStyles.kt) |
+| 处理链接、任务勾选变化或渲染错误 | [`NativeHtmlActions`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) 的 `onOpenLink`、`onTaskChanged` 或 `onError` |
+| 替换图片、媒体、图标或操作按钮 | [`NativeHtmlSlots`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
+| 扩展块级渲染或代码高亮 | [`MarkdownExtension`](../compose/src/commonMain/kotlin/MarkdownExtension.kt) 的 `renderBlock` 或 `highlight`。将自定义扩展放在 `MarkdownDefaults.extensions` 之前可保留内置回退行为。 |
+| 开关数学公式、Mermaid 或 SVG | 将 [`HtmlParseOptions.features`](../core/src/commonMain/kotlin/HtmlModel.kt) 中相应的 `math`、`mermaid` 或 `svg` 设为 `false`。 |
+
+## 添加可选适配器
+
+在应用的 Compose 模块中，将所需适配器添加到 `commonMain` 依赖。各适配器的 Maven group 均为 `moe.yumeyuka.markdown`。
+
+| 模块 | 用法 |
+| --- | --- |
+| [`material3`](../material3) | 在应用的 `MaterialTheme` 下，将 `material3HtmlStyles()` 传给 `style` 参数。 |
+| [`coil`](../coil) | 将 `coilHtmlSlots()` 传给 `slots` 参数，使用 Coil 3 加载图片。 |
+| [`sketch`](../sketch) | 将 `sketchHtmlSlots()` 传给 `slots` 参数，使用 Sketch 4 加载图片。 |
+
+选择一个图片适配器，或自行实现 `NativeHtmlSlots.image`。Android 应用需要声明 `INTERNET` 权限才能加载远程图片，浏览器请求则受跨域策略限制。内联 SVG 不需要图片适配器。
+
+下面的示例需要 `material3` 和 `coil` 依赖：
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import moe.yumeyuka.markdown.coil.coilHtmlSlots
+import moe.yumeyuka.markdown.compose.Markdown
+import moe.yumeyuka.markdown.material3.material3HtmlStyles
+
+@Composable
+fun ThemedArticle(source: String) {
+    val slots = remember { coilHtmlSlots() }
+    Markdown(content = source, style = material3HtmlStyles(), slots = slots)
+}
+```
+
+### 使用本地 Maven 仓库
+
+除了 [README](../README.zh-CN.md) 中的组合构建，还可以在 YumeMarkdown 根目录运行 `./gradlew publishToMavenLocal`。移除应用中引入 YumeMarkdown 的 `includeBuild`，在应用的依赖仓库中加入 `mavenLocal()`，再改用带版本号的坐标，例如 `implementation("moe.yumeyuka.markdown:compose:0.1.0-SNAPSHOT")`。库和适配器的版本均以当前检出版本的 [gradle.properties](../gradle.properties) 中的 `VERSION_NAME` 为准。
+
+## 离线行为与限制
+
+Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完整网页，也不执行脚本。它不会向 GitHub 请求解析短提交哈希、检查权限或引用状态，也不会展开自定义自动链接。如果配置了图片加载，加载过程独立于解析。
+
+| 内容 | 支持范围 |
+| --- | --- |
+| 代码高亮 | 保留 GitHub HTML 中的 `pl-*` 类。内置 Kotlin、Java、JS/TS、Python、C/C++、SQL、Diff 等语言的高亮。遇到未知语言或超出高亮限制时，以纯文本代码显示。 |
+| 数学公式 | 支持行内公式、独立公式和 `math` 代码块，可排版分数、根式、求和和矩阵等。每个表达式最多 1,024 个字符。 |
+| Mermaid | 支持流程图和基础时序图。流程图最多 32 个节点、48 条连线；不支持的图表显示为源码。 |
+| SVG | 支持静态图形及部分 CSS 关键帧和 SMIL 动画。文本使用系统字体；不支持嵌入的网页字体、复杂的 `foreignObject` 布局或完整的浏览器 CSS 级联。 |
+
+## 运行示例应用
+
+[示例应用](../example/shared/src/commonMain/kotlin/Sample.kt) 支持编辑源码、对比 GFM、CommonMark 和 HTML，并在明暗模式下切换 GitHub 和 Material 3 样式。
+
+从源码构建需要 JDK 21 和 Android SDK Platform 37.2。通过 `ANDROID_HOME` 或仓库根目录 `local.properties` 中的 `sdk.dir` 指定 SDK 路径。JS 和 Wasm 任务还需要 Node.js 24 与 npm。请在 YumeMarkdown 根目录运行以下命令；Windows 上用 `gradlew.bat` 替代 `./gradlew`。
+
+| 目标 | 命令 |
+| --- | --- |
+| 启动桌面应用 | `./gradlew :example:shared:run` |
+| 启动浏览器开发服务器 | `./gradlew :example:shared:wasmJsBrowserDevelopmentRun` |
+| 构建 Android 调试 APK | `./gradlew :example:android:assembleDebug` |
+| 构建 iOS 模拟器框架（macOS 和 Xcode） | `./gradlew :example:shared:linkDebugFrameworkIosSimulatorArm64` |
+
+iOS 任务的产物是框架，不是独立应用。将框架链接到 Xcode 宿主应用，在 Swift 中导入 `YumeMarkdownSample`，再显示 [`MainKt.mainViewController()`](../example/shared/src/iosMain/kotlin/Main.kt) 返回的视图控制器。
+
+## 参与贡献
+
+报告渲染问题时，请附上可复现问题的最小 Markdown 或 HTML 输入、目标平台、预期效果和实际截图。提交解析或排版改动时，请添加回归测试并运行相关任务：
+
+```sh
+./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
+./gradlew :compose:desktopTest :compose:testAndroidHostTest
+```
+
+[验证工作流](../.github/workflows/verify.yml)检查库与示例应用，运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug` 和 `yumemarkdown-web`。独立的[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上已验证通过的同一提交上传至 Maven Central 待审核区。
+
+## 许可证
+
+YumeMarkdown 采用 [BSD-3-Clause-Clear](../LICENSE) 许可证，不授予任何明示或默示的专利许可。
+
+- [gemoji 表情数据](../core/src/commonMain/kotlin/GithubEmojiAliases.kt)：[MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
+- JetBrains Mono 字体：[SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)

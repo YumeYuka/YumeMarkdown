@@ -13,7 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 
 class NativeRenderingResourcesTest {
@@ -28,9 +29,9 @@ class NativeRenderingResourcesTest {
     }
 
     @Test
-    fun sharedClockStopsWithLastSubscriberAndExcludesIdleTime() {
+    fun sharedClockStopsWithLastSubscriberAndExcludesIdleTime(): TestResult {
         val frames = Frames()
-        runBlocking(frames) {
+        return runTest(frames) {
             val clock = NativeSvgAnimationClock(this)
             yield()
             assertEquals(0, frames.requests)

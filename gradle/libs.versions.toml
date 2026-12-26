@@ -1,0 +1,56 @@
+# Copyright (c) 2026 YumeYuka
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+[versions]
+agp = "9.4.1"
+kotlin = "2.4.21"
+compose = "1.13.0"
+# SVGDOM.Builder requires Skiko 0.158. Keep this Compose ABI off Android.
+composeSkia = "1.14.0-alpha01"
+skiko = "0.158.0"
+coroutines = "1.11.0"
+coil = "3.6.0"
+sketch = "4.7.0"
+ktor = "3.4.3"
+androidMinSdk = "33"
+androidCompileSdk = "37"
+androidCompileSdkMinor = "2"
+jvm = "21"
+
+[libraries]
+ksoup = { module = "com.fleeksoft.ksoup:ksoup", version = "0.2.6" }
+markdown = { module = "org.jetbrains:markdown", version = "0.7.18" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.13.0" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+androidx-activity = { module = "androidx.activity:activity-compose", version = "1.13.0" }
+androidx-collection = { module = "androidx.collection:collection", version = "1.6.0" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
+compose-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose" }
+skia-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeSkia" }
+skia-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeSkia" }
+skiko = { module = "org.jetbrains.skiko:skiko", version.ref = "skiko" }
+okio = { module = "com.squareup.okio:okio", version = "3.19.0" }
+resvg = { module = "com.hashsequence:coil-resvg", version = "1.2.0" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
+sketch-compose = { module = "io.github.panpf.sketch4:sketch-compose", version.ref = "sketch" }
+sketch-network = { module = "io.github.panpf.sketch4:sketch-http-ktor3", version.ref = "sketch" }
+ktor-android = { module = "io.ktor:ktor-client-android", version.ref = "ktor" }
+ktor-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+ktor-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+ktor-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
+
+[plugins]
+android-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+maven-publish = { id = "com.vanniktech.maven.publish", version = "0.37.0" }
