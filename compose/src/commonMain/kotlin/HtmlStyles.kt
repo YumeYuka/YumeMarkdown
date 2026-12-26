@@ -228,6 +228,8 @@ data class HtmlStyles(
     val typography: HtmlTypography = HtmlTypography(),
     val spacing: HtmlSpacing = HtmlSpacing(),
     val strings: HtmlStrings = HtmlStrings(),
+    /** Keep prose links underlined at rest, as in GitHub's link accessibility preference. */
+    val underlineLinks: Boolean = true,
 ) {
     private val compiledSyntaxColors: Map<String, List<CompiledSelectorRule>> =
         compileSelectorRules(palette.syntaxColors)

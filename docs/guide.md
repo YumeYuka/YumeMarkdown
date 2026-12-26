@@ -82,6 +82,7 @@ fun ThreadBody(documentKey: String, document: Document, comments: List<String>) 
 | To customize | Use |
 | --- | --- |
 | Light or dark mode, colors, typography, spacing, or UI strings | [`MarkdownDefaults.style(dark = true)`](../compose/src/commonMain/kotlin/MarkdownDefaults.kt) and [`HtmlStyles`](../compose/src/commonMain/kotlin/HtmlStyles.kt) |
+| Show underlines on prose links only on hover or keyboard focus | `MarkdownDefaults.style().copy(underlineLinks = false)`. The demo starts in this mode; use **U** to toggle it. Explicit `<ins>` underlines are preserved. |
 | Link handling, task checkbox changes, or rendering errors | `onOpenLink`, `onTaskChanged`, or `onError` in [`NativeHtmlActions`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
 | Images, media, icons, or action buttons | [`NativeHtmlSlots`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
 | Block rendering or syntax highlighting | `renderBlock` or `highlight` in [`MarkdownExtension`](../compose/src/commonMain/kotlin/MarkdownExtension.kt). Put custom extensions before `MarkdownDefaults.extensions` to keep the built-in fallbacks. |

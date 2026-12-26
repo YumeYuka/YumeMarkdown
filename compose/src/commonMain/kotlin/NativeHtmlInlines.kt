@@ -45,6 +45,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -633,7 +634,13 @@ private class NativeInlineBuilder(
             return
         }
         val classes = element.classes()
-        val style = elementStyle(element, inherited)
+        val href = if (element.tag == "a") element.attr("href") else null
+        val cssDecoration = element.cssProperty("text-decoration-line") ?: element.cssProperty("text-decoration")
+        val proseLink = href != null && cssDecoration == null &&
+            element.semantic.listReference == null && element.attr("data-footnote-backref") == null &&
+            classes.none { it in UndecoratedLinkClasses } &&
+            inherited.ancestors.none { "tasklist-issue-content" in it }
+        val style = elementStyle(element, inherited, cssDecoration.orEmpty(), proseLink && context.style.underlineLinks)
         val state =
             inherited.copy(
                 style = style,
@@ -648,7 +655,7 @@ private class NativeInlineBuilder(
                         else -> inherited.preserveWhitespace || element.tag == "pre" ||
                             element.tag == "code" || element.tag == "tt"
                     },
-                link = element.attr("href") ?: inherited.link,
+                link = href ?: inherited.link,
                 picture =
                     when (element.tag) {
                         "picture" -> element
@@ -678,8 +685,7 @@ private class NativeInlineBuilder(
             )
         text.withStyle(wrapperStyle) {
             if ("pl-c2" in classes) appendText("^M", state.copy(preserveWhitespace = true))
-            val href = element.attr("href")
-            if (element.tag == "a" && href != null) {
+            if (href != null) {
                 val firstObject = objects.size
                 if (element.semantic.listReference != null) appendObject(element, InlineObjectKind.REFERENCE, state)
                 if (kind != null) appendObject(element, kind, state)
@@ -689,7 +695,14 @@ private class NativeInlineBuilder(
                     appendCharacter(']', collapsible = false)
                 } else appendNodes(element.children, state)
                 // Compose overlays link hit regions on top of inline images. Keep only the text.
-                val link = LinkAnnotation.Url(href, linkInteractionListener = { openLink(href) })
+                val feedback = if (proseLink && !context.style.underlineLinks) {
+                    when (style.textDecoration) {
+                        null, TextDecoration.None -> ProseLinkFeedback
+                        TextDecoration.LineThrough -> StruckLinkFeedback
+                        else -> null
+                    }
+                } else null
+                val link = LinkAnnotation.Url(href, styles = feedback, linkInteractionListener = { openLink(href) })
                 var from = start
                 for (i in firstObject until objects.size) {
                     val item = objects[i]
@@ -792,7 +805,12 @@ private class NativeInlineBuilder(
         trailingCollapsibleSpace = collapsible
     }
 
-    private fun elementStyle(element: HtmlElement, inherited: InlineState): SpanStyle {
+    private fun elementStyle(
+        element: HtmlElement,
+        inherited: InlineState,
+        cssDecoration: String,
+        underlineLink: Boolean,
+    ): SpanStyle {
         val styles = context.style
         val fontSize = inherited.style.fontSize.takeIf { it.isSp } ?: context.textStyle.fontSize
         var own =
@@ -872,9 +890,8 @@ private class NativeInlineBuilder(
                             SpanStyle(color = styles.palette.textPrimary, fontWeight = FontWeight.SemiBold)
                         element.attr("data-footnote-backref") != null ->
                             SpanStyle(color = styles.palette.link, fontFamily = context.cssTypography.codeFont)
-                        element.hasClass("user-mention") || element.hasClass("team-mention") ||
-                            element.hasClass("issue-link") -> SpanStyle(color = styles.palette.link)
-                        else -> decoration(inherited.style, TextDecoration.Underline).copy(color = styles.palette.link)
+                        underlineLink -> decoration(inherited.style, TextDecoration.Underline).copy(color = styles.palette.link)
+                        else -> SpanStyle(color = styles.palette.link)
                     }
                 else -> SpanStyle()
             }
@@ -909,7 +926,6 @@ private class NativeInlineBuilder(
         if (element.cssProperty("font-style") == "italic") {
             own = own.merge(SpanStyle(fontStyle = FontStyle.Italic))
         }
-        val cssDecoration = element.cssProperty("text-decoration").orEmpty()
         if ("none" in cssDecoration) {
             own = own.copy(textDecoration = TextDecoration.None)
         }
@@ -960,6 +976,18 @@ private fun nativeCssFontSize(
         else -> amount.sp
     }
 }
+
+private val UndecoratedLinkClasses = setOf(
+    "no-underline", "tlb-link-style-none", "issue-label", "issue-link", "user-mention", "team-mention",
+)
+
+private fun linkFeedback(decoration: TextDecoration): TextLinkStyles {
+    val active = SpanStyle(textDecoration = decoration)
+    return TextLinkStyles(hoveredStyle = active, focusedStyle = active)
+}
+
+private val ProseLinkFeedback = linkFeedback(TextDecoration.Underline)
+private val StruckLinkFeedback = linkFeedback(TextDecoration.Underline + TextDecoration.LineThrough)
 
 private fun decoration(style: SpanStyle, decoration: TextDecoration): SpanStyle =
     SpanStyle(

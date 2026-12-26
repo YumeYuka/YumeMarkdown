@@ -22,11 +22,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import moe.yumeyuka.markdown.core.GithubHtmlParser
 import moe.yumeyuka.markdown.core.GithubReferenceSnapshot
 import moe.yumeyuka.markdown.core.GithubReferenceState
 import moe.yumeyuka.markdown.core.HtmlElement
@@ -38,6 +40,44 @@ import org.jetbrains.skia.Bitmap
 @OptIn(ExperimentalComposeUiApi::class)
 class MarkdownSceneTest {
     private val style = HtmlStyles(MarkdownDefaults.githubPalette(false), strings = MarkdownDefaults.strings)
+
+    @Test
+    fun proseUnderlinesRespectGithubExceptionsAndExplicitMarkup() {
+        val url = "https://example.org/"
+        val links = mutableListOf<String>()
+        val actions = NativeHtmlActions(onOpenLink = links::add)
+        fun render(html: String, underline: Boolean = true, click: Boolean = false): IntArray {
+            val doc = GithubHtmlParser.parse("<p>$html</p>")
+            return ImageComposeScene(140, 32) {
+                MarkdownDocument(doc, style = style.copy(underlineLinks = underline), actions = actions)
+            }.use { scene ->
+                val pixels = scene.render().use { image ->
+                    Bitmap.makeFromImage(image).use { bitmap ->
+                        IntArray(140 * 32) { i -> bitmap.getColor(i % 140, i / 140) }
+                    }
+                }
+                if (click) {
+                    scene.sendPointerEvent(PointerEventType.Press, Offset(12f, 12f))
+                    scene.render().close()
+                    scene.sendPointerEvent(PointerEventType.Release, Offset(12f, 12f))
+                    scene.render().close()
+                }
+                pixels
+            }
+        }
+        val link = """<a href="$url">Read more</a>"""
+        val plain = render(link, underline = false, click = true)
+        val underlined = render(link)
+        assertTrue(!plain.contentEquals(underlined))
+        assertContentEquals(plain, render("""<a href="$url" class="no-underline">Read more</a>""", click = true))
+        assertContentEquals(plain, render("""<span class="tasklist-issue-content"><span>$link</span></span>"""))
+        assertContentEquals(underlined, render("""<a href="#section">Read more</a>"""))
+        assertContentEquals(plain, render("""<a class="anchor" href="#section">Permalink</a>$link""", underline = false))
+        assertContentEquals(plain, render("""<a href="$url" style="text-decoration-line: none">Read more</a>"""))
+        assertContentEquals(underlined, render("<ins>$link</ins>", underline = false))
+        assertContentEquals(underlined, render("""<a href="$url" style="text-decoration: underline">Read more</a>""", underline = false))
+        assertEquals(listOf(url, url), links)
+    }
 
     @Test
     fun rendersLocalMarkdownAndSanitizedSvgPixels() {

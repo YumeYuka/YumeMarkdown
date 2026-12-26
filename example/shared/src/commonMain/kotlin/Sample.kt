@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.yumeyuka.markdown.compose.HtmlStyles
@@ -77,10 +78,14 @@ private val pageTitles = DemoPage.entries.map { it.title }
 fun Sample() {
     val systemDark = isSystemInDarkTheme()
     var dark by rememberSaveable { mutableStateOf(systemDark) }
+    var underlineLinks by rememberSaveable { mutableStateOf(false) }
     var pageName by rememberSaveable { mutableStateOf(DemoPage.Overview.name) }
     val page = DemoPage.valueOf(pageName)
     val documents = rememberSaveableStateHolder()
-    val style = MarkdownDefaults.style(dark)
+    val defaults = MarkdownDefaults.style(dark)
+    val style = remember(defaults, underlineLinks) {
+        if (underlineLinks) defaults else defaults.copy(underlineLinks = false)
+    }
     val colors = style.palette
     val scheme = remember(colors) {
         (if (dark) darkColorScheme() else lightColorScheme()).copy(
@@ -109,6 +114,13 @@ fun Sample() {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        IconToggleButton(
+                            checked = underlineLinks,
+                            onCheckedChange = { underlineLinks = it },
+                            modifier = Modifier.semantics { contentDescription = "Underline links" },
+                        ) {
+                            Text("U", fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+                        }
                         DarkModeToggle(dark) { dark = it }
                     }
                     if (wide) {

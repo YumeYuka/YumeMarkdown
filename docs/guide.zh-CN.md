@@ -82,6 +82,7 @@ fun ThreadBody(documentKey: String, document: Document, comments: List<String>) 
 | 需求 | 入口 |
 | --- | --- |
 | 设置明暗模式、配色、排版、间距或界面文案 | [`MarkdownDefaults.style(dark = true)`](../compose/src/commonMain/kotlin/MarkdownDefaults.kt) 和 [`HtmlStyles`](../compose/src/commonMain/kotlin/HtmlStyles.kt) |
+| 普通链接仅在悬停或键盘聚焦时显示下划线 | `MarkdownDefaults.style().copy(underlineLinks = false)`。示例默认使用此模式，点顶部的 **U** 切换。`<ins>` 指定的下划线始终保留。 |
 | 处理链接、任务勾选变化或渲染错误 | [`NativeHtmlActions`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) 的 `onOpenLink`、`onTaskChanged` 或 `onError` |
 | 替换图片、媒体、图标或操作按钮 | [`NativeHtmlSlots`](../compose/src/commonMain/kotlin/NativeHtmlApi.kt) |
 | 扩展块级渲染或代码高亮 | [`MarkdownExtension`](../compose/src/commonMain/kotlin/MarkdownExtension.kt) 的 `renderBlock` 或 `highlight`。将自定义扩展放在 `MarkdownDefaults.extensions` 之前可保留内置回退行为。 |
