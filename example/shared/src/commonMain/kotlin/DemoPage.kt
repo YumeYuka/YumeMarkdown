@@ -118,7 +118,7 @@ private fun overviewSource() = """
     </details>
 
     <details>
-    <summary>Example: copy or wrap this Kotlin block</summary>
+    <summary>Example: copy this Kotlin block</summary>
 
     ```kotlin
     import kotlin.math.roundToInt

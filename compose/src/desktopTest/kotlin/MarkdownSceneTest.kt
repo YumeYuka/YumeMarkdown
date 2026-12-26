@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import kotlin.test.Test
@@ -64,6 +65,26 @@ class MarkdownSceneTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun codeBlockHeightFollowsSourceLinesNotViewportWidth() {
+        fun height(code: String): Int {
+            val document = MarkdownParser.parse("```kotlin\n$code\n```")
+            var measured = 0
+            ImageComposeScene(220, 320) {
+                Box {
+                    MarkdownDocument(document, modifier = Modifier.onSizeChanged { measured = it.height }, style = style)
+                }
+            }.use { scene -> scene.render().close() }
+            return measured
+        }
+        val longLine = "val sample = " + "1234567890".repeat(8)
+        val one = height("val x = 1")
+        val two = height("val x = 1\nval y = 2")
+        assertTrue(two > one)
+        assertEquals(one, height(longLine))
+        assertEquals(two, height("$longLine\n    $longLine"))
     }
 
     @Test

@@ -92,14 +92,7 @@ internal fun NativeHtmlCode(
         remember(context.layoutCache, element.key) {
             context.layoutCache.scrollState("code:${element.key}")
         }
-    var wrapped by
-        remember(context.layoutCache, element.key) { context.layoutCache.wrapCode(element.key) }
-    val code =
-        context.copy(
-            textStyle = context.cssTypography.codeStyle(),
-            inCode = true,
-            wrapCode = wrapped,
-        )
+    val code = context.copy(textStyle = context.cssTypography.codeStyle(), inCode = true)
     val children =
         remember(element, source) {
             if (source == null) element.children else listOf(HtmlText("${element.key}.src", source))
@@ -109,23 +102,17 @@ internal fun NativeHtmlCode(
         remember(element, context.ancestorClasses) {
             codeLanguage(element, context.ancestorClasses)
         }
-    var copied by remember(element.key) { mutableIntStateOf(0) }
-    LaunchedEffect(copied) {
-        if (copied > 0) {
-            delay(1600)
-            copied = 0
-        }
-    }
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(style.spacing.codeRadius))
             .background(palette.codeBackground),
     ) {
-        val scrolling =
-            if (wrapped) Modifier
-            else Modifier.markdownScrollIndicator(scroll, palette.textSecondary).horizontalScroll(scroll)
-        Box(Modifier.weight(1f).then(scrolling)) {
+        Box(
+            Modifier.weight(1f)
+                .markdownScrollIndicator(scroll, palette.textSecondary)
+                .horizontalScroll(scroll),
+        ) {
             NativeHtmlText(
                 children,
                 code,
@@ -135,55 +122,38 @@ internal fun NativeHtmlCode(
             )
         }
         if (strings.copyCode.isNotBlank() && raw.isNotBlank()) {
-            val clipboard = LocalClipboard.current
-            val scope = rememberCoroutineScope()
-            DisableSelection {
-                Row(
-                    Modifier.padding(top = 6.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (strings.wrapCode.isNotBlank())
-                        CodeAction(
-                            context,
-                            "text-wrap",
-                            if (wrapped) strings.unwrapCode else strings.wrapCode,
-                            wrapped,
-                        ) {
-                            wrapped = !wrapped
-                        }
-                    CodeAction(
-                        context,
-                        if (copied > 0) "check" else "copy",
-                        if (copied > 0) strings.copiedCode.ifBlank { strings.copyCode }
-                        else strings.copyCode,
-                        copied > 0,
-                    ) {
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            clipboard.setClipEntry(nativeHtmlCodeClipEntry(strings.copyCode, raw))
-                            copied++
-                        }
-                    }
-                }
-            }
+            DisableSelection { CopyCodeButton(context, raw) }
         }
     }
 }
 
 @Composable
-private fun CodeAction(
-    context: NativeHtmlRenderContext,
-    icon: String,
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
+private fun CopyCodeButton(context: NativeHtmlRenderContext, raw: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val strings = context.style.strings
     val palette = context.style.palette
-    val tint = if (active) palette.link else palette.textSecondary
+    var copied by remember(raw) { mutableIntStateOf(0) }
+    LaunchedEffect(copied) {
+        if (copied > 0) {
+            delay(1600)
+            copied = 0
+        }
+    }
+    val icon = if (copied > 0) "check" else "copy"
+    val label = if (copied > 0) strings.copiedCode.ifBlank { strings.copyCode } else strings.copyCode
+    val tint = if (copied > 0) palette.link else palette.textSecondary
     Box(
-        Modifier.size(36.dp)
+        Modifier.padding(top = 6.dp, end = 4.dp)
+            .size(36.dp)
             .clip(RoundedCornerShape(6.dp))
             .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button) {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    clipboard.setClipEntry(nativeHtmlCodeClipEntry(strings.copyCode, raw))
+                    copied++
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         val slot = context.slots.icon
@@ -256,14 +226,6 @@ internal fun NativeActionIcon(name: String, tint: Color, modifier: Modifier) {
             "check" -> {
                 line(2, 8, 6, 12)
                 line(6, 12, 14, 4)
-            }
-            "text-wrap" -> {
-                line(2, 3, 14, 3)
-                line(2, 7, 14, 7)
-                line(14, 7, 14, 12)
-                line(14, 12, 7, 12)
-                line(7, 12, 9, 10)
-                line(7, 12, 9, 14)
             }
             "disclosure-expanded" -> {
                 line(4, 6, 8, 10)

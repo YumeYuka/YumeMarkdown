@@ -163,7 +163,7 @@ internal fun NativeHtmlText(
                 },
         )
     val maxLines =
-        if (context.inCode && preserveWhitespace && !context.wrapCode) {
+        if (context.inCode && preserveWhitespace) {
             val raw = content.text.text
             (raw.count { it == '\n' } + if (raw.endsWith('\n')) 0 else 1).coerceAtLeast(1)
         } else Int.MAX_VALUE
@@ -188,7 +188,7 @@ internal fun NativeHtmlText(
             text = content.text,
             modifier = modifier.then(pillModifier).then(anchorModifier),
             style = textStyle,
-            softWrap = !context.inCode || context.wrapCode,
+            softWrap = !context.inCode,
             maxLines = maxLines,
             onTextLayout =
                 if (content.pills.isNotEmpty()) { layout -> pillLayout = layout } else null,
@@ -469,7 +469,7 @@ internal fun NativeHtmlText(
             modifier = exclusionModifier.then(modifier).then(pillModifier).then(anchorModifier),
             style = paragraphStyle,
             inlineContent = inlineContent,
-            softWrap = !context.inCode || context.wrapCode,
+            softWrap = !context.inCode,
             maxLines = maxLines,
             onTextLayout = { layout ->
                 if (content.pills.isNotEmpty()) pillLayout = layout

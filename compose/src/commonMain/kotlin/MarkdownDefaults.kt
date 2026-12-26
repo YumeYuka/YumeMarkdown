@@ -27,8 +27,6 @@ object MarkdownDefaults {
         retry = "Retry",
         copyCode = "Copy",
         copiedCode = "Copied",
-        wrapCode = "Wrap lines",
-        unwrapCode = "Unwrap lines",
         referenceStates = mapOf(
             GithubReferenceState.ISSUE_OPEN to "Open issue",
             GithubReferenceState.ISSUE_CLOSED to "Closed issue",

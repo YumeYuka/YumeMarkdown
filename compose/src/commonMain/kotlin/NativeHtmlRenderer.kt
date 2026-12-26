@@ -286,16 +286,11 @@ internal class LayoutLru<V : Any>(limit: Int) {
 @Stable
 internal class NativeHtmlLayoutCache {
     private val imageSizes = LayoutLru<MutableState<IntSize?>>(512)
-    private val wrappedCode = LayoutLru<MutableState<Boolean>>(128)
-
-    fun wrapCode(key: String) = wrappedCode.getOrPut(key) { mutableStateOf(false) }
-
     private val scrollStates = LayoutLru<ScrollState>(128)
     private val tabWidthMaps = LayoutLru<SnapshotStateMap<String, Float>>(64)
 
     fun trim(clear: Boolean) {
         imageSizes.trim(clear)
-        wrappedCode.trim(clear)
         scrollStates.trim(clear)
         tabWidthMaps.trim(clear)
     }
@@ -323,7 +318,6 @@ internal data class NativeHtmlRenderContext(
     val alertKind: String? = null,
     val listDepth: Int = 0,
     val inCode: Boolean = false,
-    val wrapCode: Boolean = false,
     val inHeading: Boolean = false,
     val excludedImageKeys: Set<String> = emptySet(),
     val textExclusion: NativeHtmlTextExclusion? = null,
