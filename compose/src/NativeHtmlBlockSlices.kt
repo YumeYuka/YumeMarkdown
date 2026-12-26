@@ -16,13 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import moe.yumeyuka.markdown.core.HtmlDocument
+import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlNode
 import moe.yumeyuka.markdown.core.HtmlSemanticKind
@@ -64,7 +63,7 @@ private fun HtmlElement.isUnwrappableFlowContainer(dark: Boolean): Boolean {
 }
 
 /** 将文档拆分为顶层可虚拟化切片；纯结构容器会展开，浮图上下文保持在同一切片内以维持图文绕排。 */
-fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtmlBlockSlice> {
+fun nativeHtmlBlockSlices(document: Document, dark: Boolean): List<NativeHtmlBlockSlice> {
     val result = mutableListOf<NativeHtmlBlockSlice>()
     val pendingAnchors = linkedSetOf<String>()
     val targets = document.anchors.values.mapTo(hashSetOf()) { it.nodeKey }
@@ -149,7 +148,7 @@ fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtm
 }
 
 fun resolveNativeHtmlAnchorSliceIndex(
-    document: HtmlDocument,
+    document: Document,
     slices: List<NativeHtmlBlockSlice>,
     anchor: String,
 ): Int? {
@@ -162,7 +161,7 @@ fun resolveNativeHtmlAnchorSliceIndex(
 @Stable
 class NativeHtmlBlocksState
 internal constructor(
-    val document: HtmlDocument,
+    val document: Document,
     val style: HtmlStyles,
     val slices: List<NativeHtmlBlockSlice>,
     internal val baseContext: NativeHtmlRenderContext,
@@ -196,7 +195,7 @@ internal constructor(
 
 @Composable
 fun rememberNativeHtmlBlocksState(
-    content: HtmlDocument,
+    content: Document,
     style: HtmlStyles,
     actions: NativeHtmlActions = NativeHtmlActions(),
     slots: NativeHtmlSlots = NativeHtmlSlots(),
@@ -205,11 +204,11 @@ fun rememberNativeHtmlBlocksState(
 ): NativeHtmlBlocksState {
     val animationClock = rememberNativeSvgAnimationClock()
     val density = LocalDensity.current
-    val viewportWidthCssPx = LocalConfiguration.current.screenWidthDp.toFloat().coerceAtLeast(1f)
+    val viewportWidthCssPx = nativeHtmlViewportWidthCssPx()
     val expanded = remember(content, documentRevision) { mutableStateMapOf<String, Boolean>() }
     val requesters =
         remember(content, documentRevision) { mutableMapOf<String, BringIntoViewRequester>() }
-    val layoutCache = remember(content, documentRevision) { NativeHtmlLayoutCache() }
+    val layoutCache = rememberNativeHtmlLayoutCache(content, documentRevision)
     val cssTypography =
         remember(style, density.density, density.fontScale) { HtmlCssTypography(style, density) }
     val slices =

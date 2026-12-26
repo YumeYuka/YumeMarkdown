@@ -1,18 +1,17 @@
 package moe.yumeyuka.markdown.core
 
-import java.io.StringReader
-import java.util.Locale
-import javax.xml.parsers.SAXParserFactory
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
-import org.jsoup.parser.Parser
-import org.xml.sax.Attributes
-import org.xml.sax.InputSource
-import org.xml.sax.SAXException
-import org.xml.sax.helpers.DefaultHandler
+import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Node
+import com.fleeksoft.ksoup.nodes.TextNode
 
 private const val MaxSvgBytes = 1_000_000
 private const val MaxEmbeddedFontBytes = 262_144
+
+internal const val MaxSvgNodes = 20_000
+internal const val MaxSvgDepth = 128
+
+internal expect fun isWellFormedSvgXml(source: String): Boolean
 
 private val SvgOpenTagPattern = Regex("<svg(?=\\s|>|/)", RegexOption.IGNORE_CASE)
 
@@ -25,49 +24,6 @@ private fun bindMissingXlinkNamespace(xml: String): String {
     return SvgOpenTagPattern.replaceFirst(xml, "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"")
 }
 
-private val SaxFactoryLocal: ThreadLocal<SAXParserFactory> = ThreadLocal.withInitial {
-    SAXParserFactory.newInstance().apply {
-        isNamespaceAware = true
-        isValidating = false
-    }
-}
-
-private fun isWellFormedSvgXml(source: String): Boolean = runCatching {
-    val factory = SaxFactoryLocal.get()
-    val handler =
-        object : DefaultHandler() {
-            private var depth = 0
-            private var count = 0
-
-            override fun resolveEntity(publicId: String?, systemId: String?): InputSource =
-                InputSource(StringReader(""))
-
-            override fun startElement(
-                uri: String?,
-                localName: String?,
-                qName: String?,
-                attributes: Attributes?,
-            ) {
-                if (++count > 20_000 || ++depth > 129) throw SAXException("SVG tree limit exceeded")
-            }
-
-            override fun endElement(uri: String?, localName: String?, qName: String?) {
-                depth--
-            }
-
-            override fun error(exception: org.xml.sax.SAXParseException) {
-                throw exception
-            }
-
-            override fun fatalError(exception: org.xml.sax.SAXParseException) {
-                throw exception
-            }
-        }
-    factory.newSAXParser().parse(InputSource(StringReader(source)), handler)
-    true
-}
-    .getOrDefault(false)
-
 /** Validates, sanitizes, classifies, and extracts the intrinsic metadata for one SVG source. */
 fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     val trimmed = source.removePrefix("\uFEFF")
@@ -78,15 +34,11 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
             trimmed.contains("<!ENTITY", true)
     )
         return null
-    // Exporters commonly emit an external SVG DTD. Strip its declaration before either parser:
-    // no external subset is loaded, and internal subsets/entities are never accepted.
-    val strippedXml = trimmed.replace(SvgDoctypePattern, "")
-    val xml = bindMissingXlinkNamespace(strippedXml)
-    if (xml.contains("<!DOCTYPE", true) || !isWellFormedSvgXml(xml)) return null
-    val parser = Parser.xmlParser()
-    val document = runCatching { Jsoup.parse(xml, "", parser) }.getOrNull() ?: return null
-    document.outputSettings().prettyPrint(false)
-    if (parser.errors.isNotEmpty()) return null
+    // Remove only a standalone exporter declaration in the prolog. Internal subsets with
+    // content and references to entities declared by an external subset are never accepted.
+    val xml = bindMissingXlinkNamespace(stripExportSvgDoctype(trimmed) ?: return null)
+    if (!isWellFormedSvgXml(xml)) return null
+    val document = runCatching { Ksoup.parseXml(xml) }.getOrNull() ?: return null
     val root =
         document.children().singleOrNull()?.takeIf { it.normalName() == "svg" } ?: return null
     if (!validateSvgTree(root)) return null
@@ -139,7 +91,7 @@ private class SvgSanitizeSession {
                 sanitizeSvgAttributes(element)
                 sanitizeForeignHtmlChildren(element)
                 val hasContent =
-                    element.children().isNotEmpty() || element.textNodes().any { !it.isBlank }
+                    element.childrenSize() > 0 || element.textNodes().any { !it.isBlank() }
                 if (!hasContent) {
                     element.remove()
                 } else {
@@ -162,13 +114,13 @@ private class SvgSanitizeSession {
             ) {
                 hasDynamicFeatures = true
             }
-            enqueueChildren(element.childNodes().toList(), pending)
+            enqueueChildren(element.childNodes(), pending)
         }
     }
 
     private fun sanitizeForeignHtmlChildren(container: Element) {
         val pending = ArrayDeque<Element>()
-        enqueueChildren(container.childNodes().toList(), pending)
+        enqueueChildren(container.childNodes(), pending)
         while (pending.isNotEmpty()) {
             val element = pending.removeLast()
             val tag = element.normalName()
@@ -183,7 +135,7 @@ private class SvgSanitizeSession {
                 continue
             }
             if (tag == "a") {
-                val children = element.childNodes().toList()
+                val children = element.childNodes()
                 element.unwrap()
                 enqueueChildren(children, pending)
                 continue
@@ -196,18 +148,18 @@ private class SvgSanitizeSession {
             if (hasDynamicStyle(element.attr("style"))) {
                 hasDynamicFeatures = true
             }
-            enqueueChildren(element.childNodes().toList(), pending)
+            enqueueChildren(element.childNodes(), pending)
         }
     }
 
     private fun enqueueChildren(
-        children: List<org.jsoup.nodes.Node>,
+        children: List<Node>,
         pending: ArrayDeque<Element>,
     ) {
         children.forEach { child ->
             when (child) {
                 is Element -> pending.add(child)
-                is org.jsoup.nodes.TextNode -> Unit
+                is TextNode -> Unit
                 else -> child.remove()
             }
         }
@@ -263,7 +215,7 @@ private class SvgSanitizeSession {
 private fun sanitizeForeignHtmlAttributes(element: Element) {
     val tag = element.normalName()
     element.attributes().asList().forEach { attribute ->
-        val name = attribute.key.lowercase(Locale.ROOT)
+        val name = attribute.key.lowercase()
         var value = attribute.value
         val allowed =
             name in SafeForeignHtmlAttributes ||
@@ -373,12 +325,12 @@ private val SafeForeignHtmlAttributes =
 private val SvgMediaQuery = Regex("@media\\s+[A-Za-z0-9_\\s():.,\\-/]+", RegexOption.IGNORE_CASE)
 
 private fun validateSvgTree(root: Element): Boolean {
-    val pending = ArrayDeque<Pair<org.jsoup.nodes.Node, Int>>()
+    val pending = ArrayDeque<Pair<Node, Int>>()
     pending.add(root to 0)
     var count = 0
     while (pending.isNotEmpty()) {
         val (node, depth) = pending.removeLast()
-        if (++count > 20_000 || depth > 128) return false
+        if (++count > MaxSvgNodes || depth > MaxSvgDepth) return false
         node.childNodes().forEach { pending.add(it to depth + 1) }
     }
     return true
@@ -436,7 +388,7 @@ private fun sanitizeSvgFontFace(css: String): String {
         splitSvgDeclarations(css).mapNotNull { part ->
             val split = part.indexOf(':')
             if (split < 1) return@mapNotNull null
-            val name = part.substring(0, split).trim().lowercase(Locale.ROOT)
+            val name = part.substring(0, split).trim().lowercase()
             val value = part.substring(split + 1).trim()
             if (name == "src") {
                 val match = SvgFontFaceSrcPattern.matchEntire(value) ?: return@mapNotNull null
@@ -515,7 +467,7 @@ internal fun svgLength(value: String): Float? {
     val match =
         SvgLengthPattern.matchEntire(value.trim().removeSuffix("!important").trim()) ?: return null
     val scale =
-        when (match.groupValues[2].lowercase(Locale.ROOT)) {
+        when (match.groupValues[2].lowercase()) {
             "pt" -> 96.0 / 72
             "pc" -> 16.0
             "in" -> 96.0
@@ -525,14 +477,14 @@ internal fun svgLength(value: String): Float? {
             else -> 1.0
         }
     return (match.groupValues[1].toDoubleOrNull()?.times(scale)?.toFloat())?.takeIf {
-        it.isFinite() && it > 0f
+        it > 0f && it <= Float.MAX_VALUE
     }
 }
 
 internal fun parseSvgViewBox(value: String): SvgViewBox? {
     val tokens = value.trim().split(SvgViewBoxSeparator)
     if (tokens.size != 4) return null
-    val numbers = tokens.map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: return null }
+    val numbers = tokens.map { it.toFloatOrNull()?.takeIf { n -> n in -Float.MAX_VALUE..Float.MAX_VALUE } ?: return null }
     if (numbers[2] <= 0f || numbers[3] <= 0f) return null
     val ratio = numbers[2] / numbers[3]
     if (!ratio.isFinite() || ratio <= 0f) return null
@@ -541,9 +493,36 @@ internal fun parseSvgViewBox(value: String): SvgViewBox? {
 
 internal fun sanitizeSvgStylesheet(css: String): String = SvgSanitizeSession().sanitizeCss(css)
 
+private fun stripExportSvgDoctype(xml: String): String? {
+    val start = xml.indexOf("<!DOCTYPE", ignoreCase = true)
+    if (start < 0) return xml
+    if (xml.indexOf("<!DOCTYPE", start + 9, ignoreCase = true) >= 0) return null
+    val declaration = SvgDoctypePattern.matchAt(xml, start) ?: return null
+
+    var pos = 0
+    while (pos < start) {
+        val terminator = when {
+            xml[pos] in " \r\n\t" -> {
+                pos++
+                continue
+            }
+            xml.startsWith("<!--", pos) -> "-->"
+            xml.startsWith("<?", pos) -> "?>"
+            else -> return null
+        }
+        val openerLength = if (terminator == "-->") 4 else 2
+        val end = xml.indexOf(terminator, pos + openerLength)
+        if (end < 0) return null
+        pos = end + terminator.length
+    }
+    if (pos != start) return null
+    // Keep a separator so stripping a misplaced declaration cannot move <?xml to offset zero.
+    return xml.replaceRange(declaration.range, " ")
+}
+
 private val SvgDoctypePattern =
     Regex(
-        "<!DOCTYPE\\s+svg(?:\\s+(?:PUBLIC\\s+['\"][^'\"<>\\[\\]]*['\"]\\s+['\"][^'\"<>\\[\\]]*['\"]|SYSTEM\\s+['\"][^'\"<>\\[\\]]*['\"]))?(?:\\s*\\[\\s*])?\\s*>",
+        """<!DOCTYPE[ \t\r\n]+svg(?:[ \t\r\n]+(?:PUBLIC[ \t\r\n]+(['"])[^'"<>\[\]]*\1[ \t\r\n]+|SYSTEM[ \t\r\n]+)(['"])[^'"<>\[\]]*\2)?(?:[ \t\r\n]*\[[ \t\r\n]*\])?[ \t\r\n]*>""",
         RegexOption.IGNORE_CASE,
     )
 private val SvgKeyframesPattern =

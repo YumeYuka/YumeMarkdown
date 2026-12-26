@@ -1,6 +1,6 @@
 package moe.yumeyuka.markdown.compose
 
-import moe.yumeyuka.markdown.core.HtmlDocument
+import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlMedia
 import moe.yumeyuka.markdown.core.HtmlMediaCandidate
@@ -22,7 +22,7 @@ data class NativeHtmlImageCandidate(
 
 /** 按文档阅读顺序收集当前主题与视口下实际会被渲染的远端图片，供宿主并发预取。 */
 fun collectNativeHtmlImageCandidates(
-    document: HtmlDocument,
+    document: Document,
     dark: Boolean,
     pixelRatio: Float,
     viewportWidthCssPx: Float,
@@ -212,7 +212,7 @@ private fun imageCssLength(raw: String, viewport: Float): Float? {
 private fun supportedImageType(raw: String?): Boolean =
     raw.isNullOrBlank() || raw.substringBefore(';').trim().lowercase() in ImageTypes
 
-private val MediaAndPattern = Regex("\\s+and\\s+")
+private val MediaAndPattern = Regex("[ \\t\\n\\u000B\\f\\r]+and[ \\t\\n\\u000B\\f\\r]+")
 
 private val ImageTypes =
     setOf(

@@ -1,7 +1,7 @@
 package moe.yumeyuka.markdown.core
 
+import com.fleeksoft.ksoup.nodes.Element
 import kotlin.math.roundToInt
-import org.jsoup.nodes.Element
 
 /** Sanitized, immutable SVG fragments. Only numeric values are written between fragments. */
 @ConsistentCopyVisibility
@@ -53,7 +53,14 @@ internal constructor(
         for (i in values.indices) {
             out.append(parts[i])
             val n = values[i]
-            if (color) out.append(n.roundToInt().coerceIn(0, 255)) else out.append(n)
+            if (color) {
+                out.append(n.roundToInt().coerceIn(0, 255))
+            } else {
+                val literal = n.toString()
+                out.append(literal)
+                // Keep the same decimal form when JS stringifies an integral Float as an Int.
+                if (literal.none { it == '.' || it == 'e' || it == 'E' }) out.append(".0")
+            }
         }
         out.append(parts.last())
     }
@@ -226,7 +233,7 @@ private fun compileTrack(
     if (values.size !in 2..128 || 0f !in values || 1f !in values) return null
     var parts: List<String>? = null
     val frames =
-        values.toSortedMap().map { (time, raw) ->
+        values.entries.sortedBy { it.key }.map { (time, raw) ->
             if (time !in 0f..1f || raw.length > 1024) return null
             val value = normalizeValue(property, raw) ?: return null
             val literals = value.split(numeric)
@@ -332,8 +339,8 @@ internal class SvgTimelineCompiler {
                         ?: target.attr(property).ifEmpty {
                             if (property.endsWith("opacity")) "1" else "0"
                         }
-                values.putIfAbsent(0f, base)
-                values.putIfAbsent(1f, base)
+                values.getOrPut(0f) { base }
+                values.getOrPut(1f) { base }
                 add(target, property, true, values, timing)
             }
         }

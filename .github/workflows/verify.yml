@@ -1,0 +1,42 @@
+name: YumeMarkdown
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version for Central staging (leave blank to verify only)'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-37.2'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: JVM, browser engines and Android host
+        run: bash gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest :compose:desktopTest :compose:testAndroidHostTest :sample-android:assembleDebug
+      - name: Web, desktop, iOS and optional integrations
+        run: bash gradlew :sample:compileKotlinDesktop :sample:wasmJsBrowserDistribution :sample:linkDebugFrameworkIosSimulatorArm64 :core:iosSimulatorArm64Test publishToMavenLocal
+      - name: Stage signed artifacts for review on Maven Central
+        if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ inputs.version }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          bash gradlew publishToMavenCentral -PsignAllPublications=true -PVERSION_NAME="$VERSION" --no-configuration-cache

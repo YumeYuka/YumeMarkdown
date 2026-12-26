@@ -4,7 +4,7 @@ import androidx.compose.runtime.MonotonicFrameClock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -58,10 +58,12 @@ class NativeRenderingResourcesTest {
         repeat(3) { cache[it.toString()] = it }
         assertEquals(0, cache["0"])
         cache["3"] = 3
-        assertFalse("1" in cache)
+        assertNull(cache["1"])
         cache.trim(false)
-        assertEquals(listOf("3"), cache.keys.toList())
+        assertNull(cache["0"])
+        assertNull(cache["2"])
+        assertEquals(3, cache["3"])
         cache.trim(true)
-        assertTrue(cache.isEmpty())
+        assertNull(cache["3"])
     }
 }

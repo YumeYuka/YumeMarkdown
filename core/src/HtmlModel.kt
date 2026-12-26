@@ -10,6 +10,14 @@ data class HtmlParseOptions(
     val maxNodes: Int = 100_000,
     val maxDepth: Int = 256,
     val viewerLogin: String? = null,
+    val features: DocumentFeatures = DocumentFeatures(),
+)
+
+/** Disabled features leave prose and code as text, and replace inline SVG with its accessible label. */
+data class DocumentFeatures(
+    val math: Boolean = true,
+    val mermaid: Boolean = true,
+    val svg: Boolean = true,
 )
 
 /** SVG user-space coordinates. */
@@ -31,7 +39,7 @@ data class SanitizedSvgDocument(
 
 /** 解析器创建的集合均为不可变快照，不保留第三方 DOM。 */
 @ConsistentCopyVisibility
-data class HtmlDocument
+data class Document
 internal constructor(
     val children: List<HtmlNode>,
     val anchors: Map<String, HtmlAnchor>,
@@ -59,10 +67,13 @@ internal constructor(
 
 sealed interface HtmlNode {
     val key: String
+    val role: NodeRole
 }
 
 /** 文本实体已由 DOM 解码；空白原样保存，white-space 由渲染层按上下文处理。 */
-data class HtmlText(override val key: String, val text: String) : HtmlNode
+data class HtmlText(override val key: String, val text: String) : HtmlNode {
+    override val role: NodeRole get() = NodeRole.Inline.TEXT
+}
 
 @ConsistentCopyVisibility
 data class HtmlElement
@@ -73,6 +84,8 @@ internal constructor(
     val children: List<HtmlNode>,
     val semantic: HtmlSemantic,
 ) : HtmlNode {
+    override val role: NodeRole get() = documentRole()
+
     fun attr(name: String): String? {
         if (attributes.isEmpty()) return null
         attributes[name]?.let {

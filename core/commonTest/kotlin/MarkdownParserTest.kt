@@ -1,0 +1,193 @@
+package moe.yumeyuka.markdown.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MarkdownParserTest {
+    @Test
+    fun parsesGfmTasksTablesAndAutolinksWithoutChangingCommonMark() {
+        val markdown = """
+            3. [X] shipped
+               - [ ] pending
+            4. ordinary
+
+            | Name | Value |
+            | --- | ---: |
+            | **bold** and ~~old~~ | 2 |
+            | only one |
+
+            www.example.org
+        """.trimIndent()
+        val gfm = MarkdownParser.parse(markdown)
+        val elements = gfm.elements()
+        assertEquals("3", elements.first { it.tag == "ol" }.attr("start"))
+        assertEquals(2, gfm.taskCount)
+        assertEquals(
+            listOf(HtmlTask(0, checked = true, disabled = true), HtmlTask(1, checked = false, disabled = true)),
+            elements.mapNotNull { it.semantic.task },
+        )
+        assertEquals(2, elements.count { it.semantic.kind == HtmlSemanticKind.TASK_LIST_BLOCK })
+        val rows = elements.filter { it.tag == "tr" }
+        assertEquals(3, rows.size)
+        assertEquals(listOf("th", "th"), rows.first().children.filterIsInstance<HtmlElement>().map { it.tag })
+        assertEquals(listOf("td", "td"), rows.last().children.filterIsInstance<HtmlElement>().map { it.tag })
+        assertEquals("right", elements.first { it.tag == "th" && it.attr("align") != null }.attr("align"))
+        assertTrue(elements.any { it.tag == "strong" })
+        assertTrue(elements.any { it.tag == "del" })
+        assertEquals("https://www.example.org", elements.single { it.tag == "a" }.attr("href"))
+
+        val commonMark = MarkdownParser.parse(markdown, flavor = MarkdownFlavor.COMMONMARK)
+        assertEquals(0, commonMark.taskCount)
+        assertTrue(commonMark.plainText.contains("[X] shipped"))
+        assertTrue(commonMark.elements().none { it.tag == "table" || it.tag == "a" })
+    }
+
+    @Test
+    fun resolvesRenderedHeadingAnchorsAndReferenceLinks() {
+        val document = MarkdownParser.parse(
+            """
+                # Café [Guide][docs]
+                # Café *Guide*
+                Café `Guide`
+                ============
+
+                [Go](#caf%C3%A9-guide-1) · [Read][docs]
+
+                [docs]: ./guide.md
+            """.trimIndent(),
+            HtmlParseOptions(pageUrl = "https://example.org/project/README.md"),
+        )
+        val elements = document.elements()
+        val headings = elements.filter { it.tag == "h1" }
+        assertEquals(listOf("café-guide", "café-guide-1", "café-guide-2"), headings.map { it.attr("id") })
+        assertEquals(headings[1].key, document.resolveAnchor("#caf%C3%A9-guide-1")?.nodeKey)
+        assertEquals(
+            listOf("https://example.org/project/guide.md", "#caf%C3%A9-guide-1", "https://example.org/project/guide.md"),
+            elements.filter { it.tag == "a" }.map { it.attr("href") },
+        )
+    }
+
+    @Test
+    fun angleBracketEmailAutolinksDoNotBecomeRawHtml() {
+        for (flavor in MarkdownFlavor.entries) {
+            val document = MarkdownParser.parse("Contact <local@example.org>.", flavor = flavor)
+            assertEquals("mailto:local@example.org", document.elements().single { it.tag == "a" }.attr("href"))
+            assertEquals("Contact local@example.org.", document.plainText)
+        }
+    }
+
+    @Test
+    fun preservesCodeAndSemanticMathAndMermaidWithoutParsingTheirSourceAsHtml() {
+        val dollar = '$'
+        val document = MarkdownParser.parse(
+            """
+                Inline ${dollar}x<y${dollar}, ${dollar}x<img src=https://example.org/test>${dollar} and \${dollar}literal\${dollar}.
+
+                ${dollar}${dollar}
+                z^2
+                ${dollar}${dollar}
+
+                ```math
+                a+b
+                ```
+
+                ```mermaid
+                graph TD; A-->B
+                ```
+
+                ~~~kotlin title
+                <b>not a tag</b>
+                ~~~
+            """.trimIndent(),
+        )
+        val elements = document.elements()
+        assertEquals(
+            listOf(
+                HtmlMath("x<y", display = false),
+                HtmlMath("x<img src=https://example.org/test>", display = false),
+                HtmlMath("z^2", display = true),
+                HtmlMath("a+b", display = true),
+            ),
+            elements.mapNotNull { it.semantic.math },
+        )
+        assertEquals("graph TD; A-->B", elements.single { it.semantic.mermaid != null }.semantic.mermaid?.source?.trim())
+        val code = elements.single { it.tag == "code" && it.attr("class") == "language-kotlin" }
+        assertEquals("<b>not a tag</b>\n", code.children.filterIsInstance<HtmlText>().joinToString("") { it.text })
+        assertTrue(elements.none { it.tag == "b" || it.tag == "img" })
+        assertTrue(document.plainText.contains("${dollar}literal${dollar}"))
+
+        val commonMark = MarkdownParser.parse("${dollar}x${dollar}", flavor = MarkdownFlavor.COMMONMARK)
+        assertEquals("${dollar}x${dollar}", commonMark.plainText)
+        assertTrue(commonMark.elements().none { it.semantic.math != null })
+    }
+
+    @Test
+    fun routesEmbeddedHtmlSvgAndUnsafeLinksThroughTheHtmlPolicy() {
+        val document = MarkdownParser.parse(
+            """
+                [Unsafe](javascript:alert%281%29)
+
+                <div id="embedded" onclick="bad()"><strong>safe</strong></div>
+
+                <svg viewBox="0 0 10 10"><rect width="10" height="10" onload="bad()"/><script>bad()</script></svg>
+
+                <script>bad()</script>
+
+                After
+            """.trimIndent(),
+        )
+        val elements = document.elements()
+        assertNull(elements.single { it.tag == "a" }.attr("href"))
+        assertNotNull(document.resolveAnchor("#embedded"))
+        assertTrue(elements.any { it.tag == "svg" && it.attr("viewBox") == "0 0 10 10" })
+        assertEquals("10", elements.single { it.tag == "rect" }.attr("width"))
+        assertTrue(elements.none { it.tag == "script" || it.attr("onclick") != null || it.attr("onload") != null })
+        assertTrue(document.diagnostics.any { it.kind == HtmlDiagnosticKind.BLOCKED_URL })
+        assertFalse(document.plainText.contains("bad()"))
+        assertTrue(document.plainText.endsWith("After"))
+    }
+
+    @Test
+    fun malformedMarkupRemainsInertAndDoesNotDropFollowingText() {
+        val malformed = MarkdownParser.parse("[unclosed\r\n\r\nAfter\r\n\r\n```text\r\n<img src=\"https://example.org/test\">")
+        assertTrue(malformed.plainText.contains("[unclosed\nAfter"))
+        assertTrue(malformed.plainText.contains("<img src=\"https://example.org/test\">"))
+        assertFalse(malformed.hasRemoteImages)
+        assertTrue(malformed.elements().none { it.tag == "img" })
+    }
+
+    @Test
+    fun enforcesSourceSizeDepthAndExpandedTableBudgets() {
+        assertFailsWith<HtmlParseException> {
+            MarkdownParser.parse(
+                "[ref]: https://example.org \"${"🙂".repeat(10)}\"",
+                HtmlParseOptions(maxHtmlBytes = 60),
+            )
+        }
+        assertFailsWith<HtmlParseException> {
+            MarkdownParser.parse("> ".repeat(20) + "nested", HtmlParseOptions(maxDepth = 5))
+        }
+        val sparseTable = (
+            listOf("|" + " h |".repeat(12), "|" + " --- |".repeat(12)) + List(12) { "| one |" }
+        ).joinToString("\n")
+        assertFailsWith<HtmlParseException> { MarkdownParser.parse(sparseTable, HtmlParseOptions(maxNodes = 100)) }
+        assertEquals("one", MarkdownParser.parse("one", HtmlParseOptions(maxNodes = 3, maxDepth = 2)).plainText)
+    }
+
+    private fun Document.elements(): List<HtmlElement> = buildList {
+        fun addElements(nodes: List<HtmlNode>) {
+            for (node in nodes) {
+                if (node is HtmlElement) {
+                    add(node)
+                    addElements(node.children)
+                }
+            }
+        }
+        addElements(children)
+    }
+}

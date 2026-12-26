@@ -1,19 +1,44 @@
-plugins { kotlin("jvm") }
+@file:OptIn(
+    org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class,
+    org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class,
+)
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-}
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins { kotlin("multiplatform") }
 
 kotlin {
-    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-    sourceSets.getByName("main").kotlin.setSrcDirs(listOf("src"))
-    sourceSets.getByName("main").kotlin.exclude("test/**")
-    sourceSets.getByName("test").kotlin.setSrcDirs(listOf("src/test/kotlin"))
-}
+    jvm { compilerOptions.jvmTarget.set(JvmTarget.JVM_21) }
+    js { nodejs() }
+    wasmJs { nodejs() }
+    iosArm64()
+    iosSimulatorArm64()
 
-dependencies {
-    implementation("org.jsoup:jsoup:1.24.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    testImplementation(kotlin("test"))
+    applyDefaultHierarchyTemplate {
+        common {
+            group("nonJvm") {
+                withIos()
+                withJs()
+                withWasmJs()
+            }
+        }
+    }
+
+    sourceSets {
+        commonMain {
+            kotlin.setSrcDirs(listOf("src"))
+            kotlin.exclude("test/**")
+            dependencies {
+                implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
+                implementation("org.jetbrains:markdown:0.7.18")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+            }
+        }
+        commonTest {
+            kotlin.srcDirs("src/test/kotlin", "commonTest/kotlin")
+            dependencies { implementation(kotlin("test")) }
+        }
+        jvmMain { kotlin.srcDir("jvmMain/kotlin") }
+        named("nonJvmMain") { kotlin.srcDir("nonJvmMain/kotlin") }
+    }
 }

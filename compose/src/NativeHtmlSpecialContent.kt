@@ -14,16 +14,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.resolveSvgIntrinsicDimensions
 import moe.yumeyuka.markdown.core.sanitizeSvgDocument
+
+/** Render a slot's inline SVG locally. A URL is never fetched by this function. */
+@Composable
+fun NativeInlineSvg(
+    request: NativeHtmlImageRequest,
+    modifier: Modifier = Modifier,
+    failureText: String = "SVG",
+    failureStyle: TextStyle = TextStyle.Default,
+) {
+    val markup = requireNotNull(request.svg)
+    key(markup) {
+        var source by remember { mutableStateOf<NativeSvgSource?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        val latestRequest by rememberUpdatedState(request)
+        LaunchedEffect(markup) {
+            source = withContext(Dispatchers.Default) {
+                sanitizeSvgDocument(markup)?.let(::NativeSvgSource)
+            }
+            if (source == null) {
+                failed = true
+                latestRequest.onError?.invoke("Invalid inline SVG")
+            }
+        }
+        val loaded = source
+        when {
+            loaded != null ->
+                NativeSvgImage(
+                    loaded,
+                    request,
+                    modifier,
+                    failureText = failureText,
+                    failureStyle = failureStyle,
+                )
+            failed -> BasicText(request.alt?.takeIf { it.isNotBlank() } ?: failureText, modifier, style = failureStyle)
+            else -> Box(modifier)
+        }
+    }
+}
 
 /**
  * 自定义图片槽优先；未提供时使用库内的原生 SVG 解码和动画实现。
@@ -53,36 +93,12 @@ internal fun NativeHtmlSvg(
     }
     val slot: @Composable (NativeHtmlImageRequest, Modifier) -> Unit =
         context.slots.image ?: { image, target ->
-            key(markup) {
-                var source by remember { mutableStateOf<NativeSvgSource?>(null) }
-                var failed by remember { mutableStateOf(false) }
-                LaunchedEffect(markup) {
-                    source = withContext(Dispatchers.Default) {
-                        sanitizeSvgDocument(markup)?.let(::NativeSvgSource)
-                    }
-                    failed = source == null
-                }
-                val loaded = source
-                when {
-                    loaded != null ->
-                        NativeSvgImage(
-                            loaded,
-                            image,
-                            target,
-                            failureText = context.style.strings.renderingFailed.ifBlank { "SVG" },
-                            failureStyle = context.textStyle,
-                        )
-                    failed ->
-                        NativeHtmlFailure(
-                            element.key,
-                            "SVG_LOAD_FAILED",
-                            "Invalid inline SVG",
-                            context,
-                            target,
-                        )
-                    else -> Box(target)
-                }
-            }
+            NativeInlineSvg(
+                image,
+                target,
+                context.style.strings.renderingFailed.ifBlank { "SVG" },
+                context.textStyle,
+            )
         }
     val request =
         NativeHtmlImageRequest(

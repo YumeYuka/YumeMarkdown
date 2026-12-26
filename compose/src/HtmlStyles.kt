@@ -2,7 +2,6 @@ package moe.yumeyuka.markdown.compose
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -159,7 +158,7 @@ data class HtmlTypography(
             fontSize = fontSize,
             fontWeight = fontWeight,
             lineHeight = lineHeight,
-            platformStyle = DefaultHtmlPlatformTextStyle,
+            platformStyle = defaultHtmlPlatformTextStyle,
             lineHeightStyle = DefaultHtmlLineHeightStyle,
         )
 }
@@ -403,11 +402,10 @@ private fun compileSelectorRules(
     return grouped
 }
 
-private val DefaultHtmlPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
 private val DefaultHtmlLineHeightStyle =
     LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 private val EmptySpanStyle = SpanStyle()
 private val MutedClasses = setOf("color-text-secondary", "color-fg-muted", "text-gray")
 private val MentionClasses = setOf("team-mention", "user-mention")
 private val BoldSyntaxClasses = setOf("pl-mh", "pl-ms", "pl-mb", "pl-mdr")
-private val Whitespace = Regex("\\s+")
+private val Whitespace = Regex("[ \\t\\n\\u000B\\f\\r]+")

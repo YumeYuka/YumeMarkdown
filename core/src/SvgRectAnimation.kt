@@ -1,6 +1,6 @@
 package moe.yumeyuka.markdown.core
 
-import org.jsoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Element
 
 /** A shared linear CSS timeline for rectangle-only SVGs, including contribution grids. */
 class SvgRectAnimation

@@ -1,7 +1,5 @@
 package moe.yumeyuka.markdown.compose
 
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,9 +29,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
@@ -43,7 +41,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
@@ -60,7 +57,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import moe.yumeyuka.markdown.core.HtmlElement
@@ -75,6 +71,7 @@ internal fun NativeHtmlText(
     context: NativeHtmlRenderContext,
     modifier: Modifier = Modifier,
     preserveWhitespace: Boolean = context.inCode,
+    codeLanguage: String? = null,
 ) {
     val imageLines =
         remember(nodes, context.excludedImageKeys, context.style.palette.isDark) {
@@ -86,7 +83,6 @@ internal fun NativeHtmlText(
     }
     val latestContext by rememberUpdatedState(context)
     val density = LocalDensity.current
-    val resolver = LocalFontFamilyResolver.current
     val scope = rememberCoroutineScope()
     val openLink: (String) -> Unit = remember {
         { url ->
@@ -94,12 +90,17 @@ internal fun NativeHtmlText(
             else latestContext.actions.onOpenLink(url)
         }
     }
-    val baselineShift: (SpanStyle, Boolean) -> BaselineShift =
-        remember(resolver, density.density, density.fontScale, context.style.typography) {
-            { style, superscript ->
-                scriptBaselineShift(style, superscript, context, density, resolver)
+    val scriptAscent = rememberNativeHtmlScriptAscent()
+    val baseFontSize = context.textStyle.fontSize
+    val baselineShift: (SpanStyle, TextUnit, Boolean) -> BaselineShift =
+        remember(scriptAscent, density, baseFontSize) {
+            { style, scriptSize, superscript ->
+                val parentSize = style.fontSize.takeIf { it.isSp } ?: baseFontSize
+                val ascent = scriptAscent(style, parentSize, scriptSize)
+                scriptBaselineShift(ascent, parentSize, superscript, density)
             }
         }
+    val extensions = LocalMarkdownExtensions.current
     val content =
         remember(
             nodes,
@@ -111,9 +112,19 @@ internal fun NativeHtmlText(
             context.excludedImageKeys,
             preserveWhitespace,
             baselineShift,
+            codeLanguage,
+            extensions,
         ) {
-            NativeInlineBuilder(context, openLink, baselineShift = baselineShift)
-                .build(nodes, preserveWhitespace)
+            val built =
+                NativeInlineBuilder(context, openLink, baselineShift = baselineShift)
+                    .build(nodes, preserveWhitespace)
+            if (
+                codeLanguage == null || extensions.isEmpty() ||
+                    built.text.spanStyles.any {
+                        it.item.color.isSpecified && it.item.color != context.textStyle.color
+                    }
+            ) built
+            else built.copy(text = highlightCode(built.text, codeLanguage, context.style, extensions))
         }
     val anchorKeys = remember(nodes) { inlineAnchorKeys(nodes) }
     val requester =
@@ -338,7 +349,7 @@ internal fun NativeHtmlText(
                                     },
                                 )
                             InlineObjectKind.TASK ->
-                                NativeHtmlTask(item.element, current, inlineModifier)
+                                NativeHtmlTask(item.element, current, inlineModifier.padding(end = 4.dp))
                             InlineObjectKind.ICON ->
                                 NativeHtmlIcon(item.element, current, inlineModifier)
                             InlineObjectKind.MEDIA ->
@@ -485,34 +496,16 @@ internal fun nativeHtmlTextAlign(element: HtmlElement): TextAlign? =
         }
 
 private fun scriptBaselineShift(
-    style: SpanStyle,
+    ascent: Float,
+    fontSize: TextUnit,
     superscript: Boolean,
-    context: NativeHtmlRenderContext,
     density: Density,
-    resolver: FontFamily.Resolver,
-): BaselineShift {
-    val typeface =
-        resolver
-            .resolve(
-                style.fontFamily,
-                style.fontWeight ?: FontWeight.Normal,
-                style.fontStyle ?: FontStyle.Normal,
-                style.fontSynthesis ?: FontSynthesis.All,
-            )
-            .value as Typeface
-    val fontSizePx =
-        with(density) { (style.fontSize.takeIf { it.isSp } ?: context.textStyle.fontSize).toPx() }
-    val ascent =
-        Paint(Paint.ANTI_ALIAS_FLAG)
-            .apply {
-                this.typeface = typeface
-                textSize = fontSizePx
-            }
-            .ascent()
-    // Blink 以父字号计算位移；Compose 先应用 baselineShift，再应用本层缩小字号。
-    val cssPixel = with(density) { 1.dp.toPx() }
-    val downwards = if (superscript) -(fontSizePx / 3f + cssPixel) else fontSizePx / 5f + cssPixel
-    return BaselineShift(if (ascent < 0f) downwards / ascent else 0f)
+): BaselineShift = with(density) {
+    val fontSizePx = fontSize.toPx()
+    // Blink bases the displacement on the parent font size, before shrinking the script.
+    val cssPixel = 1.dp.toPx()
+    val upwards = if (superscript) fontSizePx / 3f + cssPixel else -(fontSizePx / 5f + cssPixel)
+    BaselineShift(if (ascent > 0f) upwards / ascent else 0f)
 }
 
 private fun nativeTabWidths(
@@ -536,15 +529,14 @@ private fun nativeTabWidths(
         val remainder = ((position % interval) + interval) % interval
         val width = (interval - remainder).coerceAtLeast(1f)
         put(tab.id, width)
-        // Android 将占位宽度向上取整；后续 tab 的目标需包含前面占位的实际变化。
-        lineDeltas[line] = delta + ceil(width) - rect.width
+        lineDeltas[line] = delta + nativeHtmlRenderedTabWidth(width) - rect.width
     }
 }
 
 private class NativeInlineBuilder(
     private val context: NativeHtmlRenderContext,
     private val openLink: (String) -> Unit,
-    private val baselineShift: (SpanStyle, Boolean) -> BaselineShift,
+    private val baselineShift: (SpanStyle, TextUnit, Boolean) -> BaselineShift,
 ) {
     private val text = AnnotatedString.Builder()
     private val objects = mutableListOf<InlineObject>()
@@ -779,16 +771,14 @@ private class NativeInlineBuilder(
                 "u",
                 "ins",
                 "abbr" -> decoration(inherited.style, TextDecoration.Underline)
-                "sub" ->
+                "sub",
+                "sup" -> {
+                    val scriptSize = context.cssTypography.scaleFontSize(fontSize, 3f / 4f)
                     SpanStyle(
-                        fontSize = context.cssTypography.scaleFontSize(fontSize, 3f / 4f),
-                        baselineShift = baselineShift(inherited.style, false),
+                        fontSize = scriptSize,
+                        baselineShift = baselineShift(inherited.style, scriptSize, element.tag == "sup"),
                     )
-                "sup" ->
-                    SpanStyle(
-                        fontSize = context.cssTypography.scaleFontSize(fontSize, 3f / 4f),
-                        baselineShift = baselineShift(inherited.style, true),
-                    )
+                }
                 "small" ->
                     SpanStyle(fontSize = context.cssTypography.scaleFontSize(fontSize, 5f / 6f))
                 "big" -> SpanStyle(fontSize = context.cssTypography.scaleFontSize(fontSize, 1.2f))
@@ -956,7 +946,7 @@ private fun inlineObjectSize(
                     item.style.fontSize.takeIf { it.isSp } ?: context.textStyle.fontSize,
                     0.8125f,
                 )
-            return@with checkboxSize to checkboxSize
+            return@with (checkboxSize + 4.dp) to checkboxSize
         }
         if (item.kind == InlineObjectKind.ICON) {
             val iconSize =
@@ -1113,7 +1103,7 @@ private enum class InlineObjectKind {
 
 @Composable
 private fun inlineKeycap(item: InlineObject, context: NativeHtmlRenderContext): InlineTextContent {
-    val label = macKeyLabel(item.element.textContent())
+    val label = nativeHtmlKeyLabel(item.element.textContent())
     val styles = context.style
     val keyStyle = context.cssTypography.kbdStyle().copy(fontSize = item.style.fontSize)
     val measurer = rememberTextMeasurer()

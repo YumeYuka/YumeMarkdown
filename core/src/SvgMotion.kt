@@ -1,6 +1,6 @@
 package moe.yumeyuka.markdown.core
 
-import org.jsoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Element
 
 /** A single animated layer. Values for translation and pivot are fractions of the viewport. */
 data class SvgMotion

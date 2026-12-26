@@ -1,18 +1,13 @@
 pluginManagement {
     repositories {
-        google()
+        google { content { includeGroupByRegex("com\\.android.*|com\\.google.*|androidx.*") } }
         mavenCentral()
         gradlePluginPortal()
     }
 }
 
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-
 rootProject.name = "YumeMarkdown"
-include(":core", ":compose")
+include(":core", ":compose", ":coil", ":sketch", ":material3")
+
+// A composite consumer needs only libraries, never sample applications or their packaging tasks.
+if (gradle.parent == null) include(":sample", ":sample-android")

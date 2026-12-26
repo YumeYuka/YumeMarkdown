@@ -1,14 +1,32 @@
 package moe.yumeyuka.markdown.core
 
-import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-
-internal fun decodeHtmlAnchor(raw: String): String = runCatching {
-    URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8)
+internal fun decodeHtmlAnchor(raw: String): String {
+    var start = raw.indexOf('%')
+    if (start < 0) return raw
+    return buildString(raw.length) {
+        var copied = 0
+        while (start >= 0) {
+            append(raw, copied, start)
+            var end = start
+            do {
+                if (end > raw.length - 3) return raw
+                end += 3
+            } while (end < raw.length && raw[end] == '%')
+            val bytes = ByteArray((end - start) / 3)
+            for (i in bytes.indices) {
+                val offset = start + 3 * i
+                val high = raw[offset + 1].uriHexValue()
+                val low = raw[offset + 2].uriHexValue()
+                if (high < 0 || low < 0) return raw
+                bytes[i] = ((high shl 4) or low).toByte()
+            }
+            append(bytes.decodeToString())
+            copied = end
+            start = raw.indexOf('%', end)
+        }
+        append(raw, copied, raw.length)
+    }
 }
-    .getOrDefault(raw)
 
 internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
     private val repository = parseHttps(options.repositoryRootUrl)
@@ -20,10 +38,10 @@ internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
                 repository?.host.equals("github.com", true) &&
                 (page == null || page.toString().trimEnd('/') == repository.toString().trimEnd('/'))
         ) {
-            val parts = repository?.path.orEmpty().trim('/').split('/')
+            val parts = repository?.rawPath.orEmpty().trim('/').split('/')
             if (parts.size == 2 && parts.all(String::isNotBlank)) {
                 val ref = options.ref?.takeIf(String::isNotBlank) ?: "HEAD"
-                URI(
+                HtmlUri(
                     "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${encodedRefPath(ref)}/",
                 )
             } else linkBase
@@ -48,9 +66,9 @@ internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
                 allowAnchor = false,
                 trimBoundaryWhitespace = trimBoundaryWhitespace,
             ) ?: return null
-        val uri = URI(resolved)
+        val uri = HtmlUri(resolved)
         val rawUrl =
-            if (uri.host.equals("github.com", true) && "/blob/" in uri.rawPath) {
+            if (uri.host.equals("github.com", true) && "/blob/" in uri.rawPath.orEmpty()) {
                 resolved.replaceFirst("/blob/", "/raw/")
             } else resolved
         return if (image) unescapeRawImage(rawUrl) else rawUrl
@@ -110,7 +128,7 @@ internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
         return freeze(candidates)
     }
 
-    private fun directoryAwareBase(uri: URI): URI {
+    private fun directoryAwareBase(uri: HtmlUri): HtmlUri {
         val parts = uri.path.orEmpty().trim('/').split('/').filter(String::isNotEmpty)
         return if (
             uri.toString().trimEnd('/') == repository?.toString()?.trimEnd('/') ||
@@ -126,11 +144,12 @@ internal class HtmlUrlResolver(private val options: HtmlParseOptions) {
         if (!value.contains("%3f", ignoreCase = true)) return value
         val original = parseHttps(value) ?: return value
         if (!original.host.equals("raw.githubusercontent.com", true)) return value
-        if (!original.rawPath.contains("%3f", ignoreCase = true)) return value
-        val path = decodeHtmlAnchor(original.rawPath)
+        val rawPath = original.rawPath ?: return value
+        if (!rawPath.contains("%3f", ignoreCase = true)) return value
+        val path = decodeHtmlAnchor(rawPath)
         if (path.startsWith("//") || '\\' in path) return value
         val decoded =
-            runCatching { URI("https://raw.githubusercontent.com").resolve(escapedSpaces(path)) }
+            runCatching { HtmlUri("https://raw.githubusercontent.com").resolve(HtmlUri(escapedSpaces(path))) }
                 .getOrNull() ?: return value
         if (!decoded.host.equals("raw.githubusercontent.com", true)) return value
         val queries = listOfNotNull(decoded.rawQuery, original.rawQuery).filter(String::isNotEmpty)
@@ -145,7 +164,7 @@ fun isSafeHtmlMailto(value: String): Boolean = runCatching {
     if (value.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f || it == '\\' }) {
         return@runCatching false
     }
-    val uri = URI(value)
+    val uri = HtmlUri(value)
     val address = uri.rawSchemeSpecificPart?.substringBefore('?').orEmpty()
     uri.scheme.equals("mailto", true) &&
         uri.isOpaque &&
@@ -158,7 +177,7 @@ fun isSafeHtmlMailto(value: String): Boolean = runCatching {
 
 private fun resolve(
     raw: String,
-    base: URI?,
+    base: HtmlUri?,
     allowAnchor: Boolean,
     trimBoundaryWhitespace: Boolean = true,
 ): String? = runCatching {
@@ -167,13 +186,13 @@ private fun resolve(
         return@runCatching null
     }
     if (allowAnchor && value.startsWith('#')) return@runCatching value
-    val input = URI(escapedSpaces(value))
+    val input = HtmlUri(escapedSpaces(value))
     val target =
         when {
             input.isAbsolute -> input
             base == null -> return@runCatching null
-            input.rawPath.isNullOrEmpty() && input.rawQuery != null ->
-                URI(
+            input.rawAuthority == null && input.rawPath.isNullOrEmpty() && input.rawQuery != null ->
+                HtmlUri(
                     base.toString().substringBefore('#').substringBefore('?') +
                         "?${input.rawQuery}" +
                         input.rawFragment?.let { "#$it" }.orEmpty(),
@@ -201,17 +220,17 @@ fun HtmlElement.isImageSelfLink(href: String, selectedUrl: String? = null): Bool
         (selectedUrl != source && file == parseHttps(selectedUrl)?.githubImageFile())
 }
 
-private fun URI.githubImageFile(): String? {
+private fun HtmlUri.githubImageFile(): String? {
     if (port != -1 && port != 443) return null
     if (
-        rawQuery != null &&
-            rawQuery.split('&').any {
-                it != "raw=1" && it != "raw=true" && !it.startsWith("token=")
-            }
+        rawQuery?.split('&')?.any {
+            it != "raw=1" && it != "raw=true" && !it.startsWith("token=")
+        } == true
     )
         return null
+    val path = path ?: return null
     val resource =
-        when (host.lowercase()) {
+        when (host?.lowercase()) {
             "github.com",
             "raw.githubusercontent.com" -> path.removePrefix("/")
             "media.githubusercontent.com" ->
@@ -231,24 +250,33 @@ private fun URI.githubImageFile(): String? {
     return "${owner.lowercase()}/${repo.lowercase()}/$file"
 }
 
-private fun parseHttps(value: String?): URI? =
-    value?.let { runCatching { URI(escapedSpaces(it)) }.getOrNull() }?.takeIf(::isAllowedHttps)
+internal fun parseHtmlUri(value: String): HtmlUri? =
+    runCatching { HtmlUri(value) }.getOrNull()
 
-private fun isAllowedHttps(uri: URI): Boolean =
-    uri.scheme.equals("https", true) &&
-        !uri.host.isNullOrBlank() &&
+private fun parseHttps(value: String?): HtmlUri? =
+    value?.let { parseHtmlUri(escapedSpaces(it)) }?.takeIf(::isAllowedHttps)
+
+private fun isAllowedHttps(uri: HtmlUri): Boolean {
+    val host = uri.host ?: return false
+    return uri.scheme.equals("https", true) &&
+        host.isNotBlank() &&
         uri.rawUserInfo == null &&
-        !uri.host.equals("appassets.androidplatform.net", true)
+        !host.trimEnd('.').equals("appassets.androidplatform.net", true)
+}
 
-private fun directoryBase(uri: URI): URI =
-    URI(
+private fun directoryBase(uri: HtmlUri): HtmlUri =
+    HtmlUri(
         uri.toString().substringBefore('#').substringBefore('?').trimEnd('/') +
             "/" +
             uri.rawQuery?.let { "?$it" }.orEmpty(),
     )
 
 private fun segment(value: String): String =
-    URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")
+    if (value.all(::isUnescapedSegmentChar)) value
+    else buildString(value.length) { appendUriEncoded(value, ::isUnescapedSegmentChar) }
+
+private fun isUnescapedSegmentChar(character: Char): Boolean =
+    character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9' || character in "-._*"
 
 private fun encodedRefPath(ref: String): String =
     ref.split('/').filter(String::isNotEmpty).joinToString("/") { segment(it) }.ifEmpty { "HEAD" }
@@ -261,7 +289,7 @@ private fun escapedSrcsetWhitespace(value: String): String {
     return buildString(value.length + 8) {
         value.forEach { character ->
             if (character.code > 0x7f && character.isWhitespace()) {
-                append(URLEncoder.encode(character.toString(), StandardCharsets.UTF_8))
+                appendUriEncoded(character.toString()) { false }
             } else append(character)
         }
     }

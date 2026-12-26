@@ -1,26 +1,71 @@
 # YumeMarkdown
 
-原生 Android Compose 正文渲染库。`:core`（Kotlin/JVM）通过 `GithubHtmlParser.parse(html, options)` 将 GitHub HTML 清洗成不可变文档。`:compose` 提供 `NativeHtmlDocument`、`NativeHtmlViewport` 和供宿主懒列表使用的 `NativeHtmlBlockItem`。渲染不依赖 WebView 或 JavaScript。
+原生 Compose Multiplatform 正文渲染库，不使用 WebView。`:core` 在 JVM、iOS、JS、Wasm 上提供离线解析；`:compose` 面向 Android、Desktop JVM、iOS 和 Web Wasm。内联 SVG 无需安装图片加载器。
 
-输入是 HTML，不是原始 Markdown。内联 `<svg>` 默认由库直接渲染，无需配置图片加载器。宿主负责 Markdown 转换、远程资源请求和业务回调，可通过 `NativeHtmlSlots` 和 `NativeHtmlActions` 接入。下文的阅读工具、图片预取和磁盘缓存策略描述的是 Yumehub 的宿主实现。
+```kotlin
+Markdown(content = "# Hello\n\n**Compose**")
+Html(content = "<details><summary>More</summary>正文</details>")
+```
+
+`Markdown` 默认使用 GFM。用 `parser = DocumentParser.CommonMark` 切换语法，或用 `DocumentParser.Html` 读取含 GitHub 语义的 HTML。三种输入共用安全清洗、不可变 `Document`、锚点和排版。跨输入使用 `node.role` 区分块级与行内语义，原始布局信息仍可通过 `HtmlElement` 访问。解析器不请求网络，也不调用 GitHub API。
+
+```kotlin
+// 在后台预解析并缓存，也可以直接用 rememberMarkdownDocument 观察加载和失败状态。
+val document = MarkdownParser.parse(source, HtmlParseOptions(pageUrl = pageUrl))
+```
+
+```kotlin
+val style = MarkdownDefaults.style()
+val actions = NativeHtmlActions(onOpenLink = ::openLink, onTaskChanged = ::setChecked)
+MarkdownDocument(document, style = style, actions = actions) // 由外层滚动
+LazyMarkdown(document, style = style, actions = actions) // 独立滚动，按块加载
+```
+
+把正文插入已有列表时，为每篇文档指定不同的稳定键：
+
+```kotlin
+val blocks = rememberNativeHtmlBlocksState(document, style, actions)
+LazyColumn {
+    item { ArticleHeader() }
+    markdown("article", blocks)
+    item { Comments() }
+}
+```
+
+`HtmlParseOptions.features` 可独立关闭数学公式、Mermaid 和内联 SVG。`MarkdownExtension.renderBlock` 接管指定语义块，`highlight` 返回源码样式区间。按 `extensions` 顺序取第一个处理者；追加 `MarkdownDefaults.extensions` 可保留默认高亮。`NativeHtmlSlots` 用于图片、媒体、图标和业务按钮。`HtmlStyles` 可覆盖 `MarkdownDefaults.githubPalette(dark)`、排版、间距及 `HtmlStrings` 文案。
 
 ## 独立构建与接入
 
-使用 JDK 21 或更高版本和 Android SDK 37.2，设置 `ANDROID_HOME` 或在本仓库的 `local.properties` 中指定 `sdk.dir`。
+使用 JDK 21 或更高版本和 Android SDK 37.2，设置 `ANDROID_HOME` 或在本仓库的 `local.properties` 中指定 `sdk.dir`。JS 和 Wasm 任务需要 Node.js 24 与 npm。
 
 ```sh
-./gradlew :core:test :compose:testDebugUnitTest :compose:assembleDebug
+./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
+./gradlew :compose:desktopTest :compose:testAndroidHostTest :sample-android:assembleDebug
+./gradlew :sample:run
+./gradlew :sample:wasmJsBrowserDevelopmentRun
 ```
 
-Windows 使用 `gradlew.bat`。无需检出 Yumehub 或配置 GitHub Packages。其他 Gradle 工程可在 `settings.gradle.kts` 中添加 `includeBuild("路径/YumeMarkdown")`，然后在 Android 模块中声明 `implementation("moe.yumeyuka.markdown:compose")`，该模块同时导出 `:core`。
+Windows 使用 `gradlew.bat`。macOS 上执行 `./gradlew :sample:linkDebugFrameworkIosSimulatorArm64`，Swift 通过 `YumeMarkdownSample` 的 `MainKt.mainViewController()` 挂载控制器。示例可编辑源文档，切换输入格式、明暗模式和主题。
+
+无需检出 Yumehub 或配置 GitHub Packages。在消费方 `settings.gradle.kts` 添加 `includeBuild("路径/YumeMarkdown")`，然后声明 `implementation("moe.yumeyuka.markdown:compose")`，该模块同时导出 `:core`。不使用组合构建时可先 `./gradlew publishToMavenLocal`，再通过 `mavenLocal()` 和版本 `0.1.0-SNAPSHOT` 接入。独立仓库的手动发布工作流只为 `main` 分支指定的版本签名并上传至 Central 待审核区；需要命名空间权限、Central 凭据和签名密钥。
+
+可选模块均使用相同的 group 和版本，按需添加：
+
+| 模块 | 使用方式 |
+| --- | --- |
+| `material3` | `style = material3HtmlStyles()`，读取当前 `MaterialTheme` |
+| `coil` | `slots = coilHtmlSlots()`，使用 Coil 3 单例与 Ktor |
+| `sketch` | `slots = sketchHtmlSlots()`，使用 Sketch 4 单例与 Ktor |
+
+远程资源由宿主授权。Android 网络访问需要 `INTERNET` 权限，浏览器受跨域策略限制。两个图片适配器均将内联 SVG 交给库处理。下文的阅读工具、预取和磁盘缓存策略指 Yumehub 宿主实现。
 
 ## 支持范围
 
-- Compose 处理标题、链接、引用、任务列表、代码块、表格、图片、折叠内容和锚点。代码块可复制和切换换行。`<kbd>` 中的常用按键显示为 macOS 键帽，例如 `Ctrl` 对应 ⌃，`Command+Shift+P` 对应 ⌘⇧P。文档的纯文本保留原按键名。
+- Compose 处理标题、链接、引用、任务列表、代码块、表格、图片、折叠内容和锚点。代码块可复制和切换换行。Android 和 Apple 平台的 `<kbd>` 使用 macOS 键帽，例如 `Ctrl` 对应 ⌃，`Command+Shift+P` 对应 ⌘⇧P。其他平台与文档纯文本保留原按键名。
 - 公式支持 GitHub 的数学标签、`math` 代码块和正文中成对的 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`。可排版上下标、分数、根式、求和、矩阵、分段函数和多行对齐公式。每个表达式最多 1024 个字符。
 - `mermaid` 代码块支持流程图和基础时序图。流程图可画分支、汇合、循环和跨层连线，最多 32 个节点、48 条连线。公式和图表均在本地绘制，超出支持范围时保留源码。
 - `nativeHtmlHeadings` 根据实际切片生成目录，`NativeHtmlViewport` 可注入列表状态和阅读工具。应用侧支持手动开启联网分屏预览、长按全屏看图、导出 PNG 和记录阅读位置。
-- `sanitizeSvgDocument` 清洗内联和远程 SVG。静态图和复杂底图由 resvg 绘制。简单变换、矩形网格和水平打字效果由 Compose 图层或 Canvas 播放。
+- `sanitizeSvgDocument` 清洗内联和远程 SVG。Android 静态图和复杂底图使用 resvg，其他平台使用 Skia SVGDOM。简单变换、矩形网格和水平打字效果由 Compose 图层或 Canvas 播放。
 - 自定义 `NativeHtmlSlots.image` 优先接管内联 SVG 和远程图片。可在后台通过 `sanitizeSvgDocument` 清洗源码并创建 `NativeSvgSource`，调用 `NativeSvgImage` 复用同一套绘制和动画逻辑。`NativeSvgSource.prefetch` 可预热底图，`trimNativeSvgBitmapCache` 用于响应内存压力。
 - CSS 关键帧和 SMIL 支持部分数值、颜色、位移、缩放、描边、透明度和多边形动画。可拆分的图形复用底图并按显示帧时钟绘制。其余可插值的图形在后台生成帧，复杂文件的帧率取决于设备。未支持的效果尽量保留可读的静态画面。
 - SVG 文字使用系统字体。嵌入的网页字体、复杂 `foreignObject` 布局、脚本、任意路径变形和完整浏览器 CSS 级联均未实现。

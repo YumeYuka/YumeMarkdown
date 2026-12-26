@@ -1,29 +1,64 @@
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+
 plugins {
-    id("com.android.library")
+    kotlin("multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+    id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-configure<com.android.build.api.dsl.LibraryExtension> {
-    namespace = "moe.yumeyuka.markdown.compose"
-    compileSdk = 37
-    compileSdkMinor = 2
-    defaultConfig { minSdk = 33 }
-    buildFeatures { compose = true }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
+kotlin {
+    android { withHostTestBuilder {}.configure {} }
+    applyDefaultHierarchyTemplate {
+        common {
+            group("skia") {
+                withJvm()
+                withIos()
+                withWasmJs()
+            }
+        }
     }
-    sourceSets.getByName("main").kotlin.directories += "src"
-    sourceSets.getByName("test").kotlin.directories += "test"
-}
-
-dependencies {
-    api(project(":core"))
-    api(platform("androidx.compose:compose-bom:2026.09.00"))
-    api("androidx.compose.ui:ui")
-    api("androidx.compose.foundation:foundation")
-    implementation("com.hashsequence:coil-resvg:1.2.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
-    testImplementation(kotlin("test-junit"))
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":core"))
+            api("org.jetbrains.compose.ui:ui:1.13.0")
+            api("org.jetbrains.compose.foundation:foundation:1.13.0")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            implementation("androidx.collection:collection:1.6.0")
+            implementation("com.squareup.okio:okio:3.19.0")
+        }
+        androidMain {
+            kotlin.srcDir("androidMain/kotlin")
+            dependencies {
+                implementation("com.hashsequence:coil-resvg:1.2.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+            }
+        }
+        named("skiaMain") {
+            kotlin.srcDir("skiaMain/kotlin")
+            dependencies {
+                // SVGDOM.Builder requires Skiko 0.158. Keep its Compose ABI off Android.
+                api("org.jetbrains.compose.ui:ui:1.14.0-alpha01")
+                api("org.jetbrains.compose.foundation:foundation:1.14.0-alpha01")
+                implementation("org.jetbrains.skiko:skiko:0.158.0")
+                implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
+            }
+        }
+        named("desktopMain") {
+            kotlin.srcDir("desktopMain/kotlin")
+        }
+        iosMain { kotlin.srcDir("iosMain/kotlin") }
+        wasmJsMain { kotlin.srcDir("wasmJsMain/kotlin") }
+        named("androidHostTest") {
+            kotlin.srcDir("test")
+            dependencies { implementation(kotlin("test-junit")) }
+        }
+        named("desktopTest") {
+            kotlin.srcDirs("test", "desktopTest/kotlin")
+            dependencies {
+                implementation(kotlin("test-junit"))
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+            }
+        }
+    }
 }

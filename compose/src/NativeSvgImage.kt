@@ -1,7 +1,6 @@
 package moe.yumeyuka.markdown.compose
 
-import android.graphics.Bitmap
-import android.util.LruCache
+import androidx.collection.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -20,9 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -31,9 +28,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.hashsequence.coilresvg.SvgRenderer
-import java.nio.ByteBuffer
-import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -47,6 +41,7 @@ import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.core.SanitizedSvgDocument
 import moe.yumeyuka.markdown.core.SvgTimeline
 import moe.yumeyuka.markdown.core.resolveSvgIntrinsicDimensions
+import okio.ByteString.Companion.encodeUtf8
 
 internal data class SvgPixelSize(val width: Int, val height: Int)
 
@@ -75,16 +70,17 @@ class NativeSvgSource(val document: SanitizedSvgDocument) {
     internal val dimensions = resolveSvgIntrinsicDimensions(document)
     val intrinsicSize: IntSize? =
         dimensions?.let { (w, h) -> IntSize(svgBoundarySize(w), svgBoundarySize(h)) }
-    internal val contentHash =
-        MessageDigest.getInstance("SHA-256").digest(document.markup.encodeToByteArray()).toHexString()
+    internal val contentHash = document.markup.encodeUtf8().sha256().hex()
 
     suspend fun prefetch(density: Float, viewportWidth: Int) {
         if (document.typing != null || document.rectAnimation != null) return
         val (width, height) = dimensions ?: return
         val pixels = svgPixelSize(width, height, density, viewportWidth)
-        SvgBitmapCache.load(this, pixels)
-        document.timeline?.scene?.let { scene ->
-            SvgBitmapCache.background(contentHash, scene.background, pixels)
+        SvgBitmapCache.load(this, pixels, dimensions)
+        if (useNativeSvgScene) {
+            document.timeline?.scene?.let { scene ->
+                SvgBitmapCache.background(contentHash, scene.background, pixels, dimensions)
+            }
         }
     }
 }
@@ -110,18 +106,32 @@ private object SvgBitmapCache {
     private val renders = Semaphore(2)
     private val locks = Array(32) { Mutex() }
 
-    suspend fun load(source: NativeSvgSource, pixels: SvgPixelSize): ImageBitmap? {
+    suspend fun load(
+        source: NativeSvgSource,
+        pixels: SvgPixelSize,
+        dimensions: Pair<Float, Float>,
+    ): ImageBitmap? {
         return load(
             svgCacheKeyFromHash(source.contentHash, pixels),
             source.document.rasterMarkup,
             pixels,
+            dimensions,
         )
     }
 
-    suspend fun background(hash: String, markup: String, pixels: SvgPixelSize) =
-        load("bg:" + svgCacheKeyFromHash(hash, pixels), markup, pixels)
+    suspend fun background(
+        hash: String,
+        markup: String,
+        pixels: SvgPixelSize,
+        dimensions: Pair<Float, Float>,
+    ) = load("bg:" + svgCacheKeyFromHash(hash, pixels), markup, pixels, dimensions)
 
-    private suspend fun load(key: String, markup: String, pixels: SvgPixelSize): ImageBitmap? {
+    private suspend fun load(
+        key: String,
+        markup: String,
+        pixels: SvgPixelSize,
+        dimensions: Pair<Float, Float>,
+    ): ImageBitmap? {
         get(key)?.let {
             return it
         }
@@ -129,7 +139,7 @@ private object SvgBitmapCache {
             get(key)
                 ?: renders.withPermit {
                     withContext(Dispatchers.Default) {
-                        render(markup, pixels)?.also {
+                        renderSvg(markup, pixels, dimensions)?.also {
                             it.prepareToDraw()
                             bitmaps.put(key, it)
                         }
@@ -138,30 +148,40 @@ private object SvgBitmapCache {
         }
     }
 
-    suspend fun frame(timeline: SvgTimeline, elapsed: Long, pixels: SvgPixelSize): ImageBitmap? =
-        renders.withPermit {
-            withContext(Dispatchers.Default) { render(timeline.markupAt(elapsed), pixels) }
+    suspend fun frame(
+        timeline: SvgTimeline,
+        elapsed: Long,
+        pixels: SvgPixelSize,
+        dimensions: Pair<Float, Float>,
+    ): ImageBitmap? = renders.withPermit {
+        withContext(Dispatchers.Default) {
+            renderSvg(timeline.markupAt(elapsed), pixels, dimensions, sampledGeometry = true)
         }
+    }
 
-    private fun render(markup: String, pixels: SvgPixelSize): ImageBitmap? =
+    private fun renderSvg(
+        markup: String,
+        pixels: SvgPixelSize,
+        dimensions: Pair<Float, Float>,
+        sampledGeometry: Boolean = false,
+    ): ImageBitmap? =
         try {
-            SvgRenderer.fromData(markup.toByteArray(Charsets.UTF_8)).use { renderer ->
-                // render(w,h) scales the parsed tree to exactly these pixels, not by a density
-                // factor.
-                // resvg loads Android's /system/fonts itself and returns premultiplied RGBA bytes.
-                val result = renderer.render(pixels.width.toUInt(), pixels.height.toUInt())
-                Bitmap.createBitmap(pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
-                    .apply {
-                        copyPixelsFromBuffer(ByteBuffer.wrap(result.pixels))
-                    }
-                    .asImageBitmap()
-            }
+            renderNativeSvg(markup, pixels, dimensions, sampledGeometry)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
 }
+
+internal expect fun renderNativeSvg(
+    markup: String,
+    pixels: SvgPixelSize,
+    dimensions: Pair<Float, Float>,
+    sampledGeometry: Boolean,
+): ImageBitmap?
+
+internal expect val useNativeSvgScene: Boolean
 
 private sealed interface SvgRenderState {
     data object Loading : SvgRenderState
@@ -241,7 +261,7 @@ fun NativeSvgImage(
                     value = initialRender
                     return@produceState
                 }
-                val bitmap = SvgBitmapCache.load(source, pixels)
+                val bitmap = SvgBitmapCache.load(source, pixels, dimensions)
                 value = bitmap?.let(SvgRenderState::Ready) ?: SvgRenderState.Failed
             }
         LaunchedEffect(rendered) {
@@ -269,6 +289,7 @@ fun NativeSvgImage(
                         timeline,
                         contentHash,
                         image.bitmap,
+                        dimensions,
                         request.alt,
                         active,
                         modifier.aspectRatio(dimensions.first / dimensions.second),
@@ -310,6 +331,7 @@ private fun TimelineImage(
     timeline: SvgTimeline,
     hash: String,
     poster: ImageBitmap,
+    dimensions: Pair<Float, Float>,
     alt: String?,
     active: Boolean,
     modifier: Modifier,
@@ -318,13 +340,13 @@ private fun TimelineImage(
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     var finished by remember { mutableStateOf(false) }
     var vector by remember { mutableStateOf<NativeSvgScene?>(null) }
-    var prepared by remember { mutableStateOf(timeline.scene == null) }
+    val scene = if (useNativeSvgScene) timeline.scene else null
+    var prepared by remember { mutableStateOf(scene == null) }
     val playing = active && visible && !finished
     val duration = timeline.durationMillis
     val elapsed = rememberNativeSvgElapsed(playing && prepared)
     LaunchedEffect(playing, prepared) {
         if (!playing) return@LaunchedEffect
-        val scene = timeline.scene
         if (scene != null && !prepared) {
             val commands = withContext(Dispatchers.Default) { NativeSvgScene.prepare(scene) }
             if (commands != null) {
@@ -333,6 +355,7 @@ private fun TimelineImage(
                         hash,
                         scene.background,
                         SvgPixelSize(poster.width, poster.height),
+                        dimensions,
                     )
                 if (background != null) {
                     frame = background
@@ -354,7 +377,7 @@ private fun TimelineImage(
                 if (time >= duration) duration else time / 33L * 33L
             }
                 .first { time ->
-                    frame = SvgBitmapCache.frame(timeline, time, target)
+                    frame = SvgBitmapCache.frame(timeline, time, target, dimensions)
                     frame == null || time == duration
                 }
         }
@@ -382,11 +405,10 @@ private fun TimelineImage(
                         dstSize = IntSize(w, h),
                     )
                     val commands = vector
-                    val box = timeline.scene?.viewport
+                    val box = scene?.viewport
                     if (commands != null && box != null)
-                        drawIntoCanvas { c ->
-                            val canvas = c.nativeCanvas
-                            val saved = canvas.save()
+                        drawIntoCanvas { canvas ->
+                            canvas.save()
                             val factor = minOf(size.width / box.width, size.height / box.height)
                             canvas.translate(
                                 (size.width - box.width * factor) / 2,
@@ -396,7 +418,7 @@ private fun TimelineImage(
                             canvas.translate(-box.x, -box.y)
                             canvas.clipRect(box.x, box.y, box.x + box.width, box.y + box.height)
                             commands.draw(canvas, if (finished) duration else elapsed())
-                            canvas.restoreToCount(saved)
+                            canvas.restore()
                         }
                 } else drawContent()
             },

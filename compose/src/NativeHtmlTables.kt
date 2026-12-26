@@ -444,7 +444,11 @@ private fun distributeTableExtra(widths: IntArray, weights: List<Long>, extra: I
 
 private fun tableOffsets(sizes: IntArray): IntArray {
     val result = IntArray(sizes.size + 1)
-    sizes.forEachIndexed { index, size -> result[index + 1] = Math.addExact(result[index], size) }
+    sizes.forEachIndexed { index, size ->
+        val offset = result[index].toLong() + size
+        if (offset.toInt().toLong() != offset) throw ArithmeticException("integer overflow")
+        result[index + 1] = offset.toInt()
+    }
     return result
 }
 

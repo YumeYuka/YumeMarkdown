@@ -1,7 +1,6 @@
 package moe.yumeyuka.markdown.compose
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,14 +18,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlSemanticKind
 import moe.yumeyuka.markdown.core.HtmlText
@@ -101,7 +104,6 @@ internal fun NativeHtmlCode(
         remember(element, context.ancestorClasses) {
             codeLanguage(element, context.ancestorClasses)
         }
-    val androidContext = LocalContext.current
     var copied by remember(element.key) { mutableIntStateOf(0) }
     LaunchedEffect(copied) {
         if (copied > 0) {
@@ -115,7 +117,9 @@ internal fun NativeHtmlCode(
             .clip(RoundedCornerShape(style.spacing.codeRadius))
             .background(palette.codeBackground),
     ) {
-        if (strings.copyCode.isNotBlank() && raw.isNotBlank())
+        if (strings.copyCode.isNotBlank() && raw.isNotBlank()) {
+            val clipboard = LocalClipboard.current
+            val scope = rememberCoroutineScope()
             DisableSelection {
                 Row(
                     Modifier.fillMaxWidth()
@@ -146,12 +150,14 @@ internal fun NativeHtmlCode(
                         else strings.copyCode,
                         copied > 0,
                     ) {
-                        val manager = androidContext.getSystemService(ClipboardManager::class.java)
-                        manager?.setPrimaryClip(ClipData.newPlainText(strings.copyCode, raw))
-                        copied++
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            clipboard.setClipEntry(nativeHtmlCodeClipEntry(strings.copyCode, raw))
+                            copied++
+                        }
                     }
                 }
             }
+        }
         val scrolling =
             if (wrapped) Modifier
             else
@@ -163,6 +169,7 @@ internal fun NativeHtmlCode(
                 code,
                 Modifier.padding(style.spacing.codePadding),
                 preserveWhitespace = true,
+                codeLanguage = language,
             )
         }
     }
@@ -191,14 +198,48 @@ private fun CodeAction(
                 NativeHtmlIconRequest(name = icon, tint = tint, size = 17.dp),
                 Modifier.size(17.dp),
             )
-        else
-            BasicText(
-                when (icon) {
-                    "text-wrap" -> "↵"
-                    "check" -> "✓"
-                    else -> "⧉"
-                },
-                style = context.textStyle.copy(color = tint),
-            )
+        else NativeActionIcon(icon, tint, Modifier.size(17.dp))
+    }
+}
+
+/** Do not depend on symbol fonts: Web's default typeface lacks most UI glyphs. */
+@Composable
+internal fun NativeActionIcon(name: String, tint: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val unit = size.minDimension / 16f
+        fun line(x: Int, y: Int, x2: Int, y2: Int) {
+            drawLine(tint, Offset(x * unit, y * unit), Offset(x2 * unit, y2 * unit), 1.5f * unit, StrokeCap.Round)
+        }
+        when (name) {
+            "copy" -> {
+                drawRoundRect(
+                    tint, Offset(5 * unit, 5 * unit), Size(9 * unit, 10 * unit),
+                    CornerRadius(unit), style = Stroke(unit * 1.4f),
+                )
+                line(2, 11, 2, 1)
+                line(2, 1, 10, 1)
+            }
+            "check" -> {
+                line(2, 8, 6, 12)
+                line(6, 12, 14, 4)
+            }
+            "text-wrap" -> {
+                line(2, 3, 14, 3)
+                line(2, 7, 14, 7)
+                line(14, 7, 14, 12)
+                line(14, 12, 7, 12)
+                line(7, 12, 9, 10)
+                line(7, 12, 9, 14)
+            }
+            "disclosure-expanded" -> {
+                line(4, 6, 8, 10)
+                line(8, 10, 12, 6)
+            }
+            "disclosure-collapsed" -> {
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                line(if (rtl) 10 else 6, 4, if (rtl) 6 else 10, 8)
+                line(if (rtl) 10 else 6, 12, if (rtl) 6 else 10, 8)
+            }
+        }
     }
 }

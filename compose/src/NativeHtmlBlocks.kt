@@ -212,6 +212,9 @@ private val HeadingTags = setOf("h1", "h2", "h3", "h4", "h5", "h6")
 @Composable
 internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderContext) {
     val modifier = nativeHtmlNodeModifier(element, context)
+    for (extension in LocalMarkdownExtensions.current) {
+        if (extension.renderBlock(element, context.style, modifier)) return
+    }
     val classes = element.classes()
     val inherited =
         context.withInlineStyle(
@@ -727,18 +730,20 @@ private fun NativeHtmlDetails(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val slot = context.slots.icon
+            val size = context.cssTypography.emSpacing(context.textStyle.fontSize, 1f)
+            val name = if (expanded) "disclosure-expanded" else "disclosure-collapsed"
+            val iconModifier = Modifier.padding(end = 4.dp).size(size)
             if (slot != null) {
-                val size = context.cssTypography.emSpacing(context.textStyle.fontSize, 1f)
                 slot(
                     NativeHtmlIconRequest(
-                        name = if (expanded) "disclosure-expanded" else "disclosure-collapsed",
+                        name = name,
                         contentDescription = null,
                         tint = context.style.palette.textPrimary,
                         size = size,
                     ),
-                    Modifier.padding(end = 4.dp).size(size),
+                    iconModifier,
                 )
-            }
+            } else NativeActionIcon(name, context.style.palette.textPrimary, iconModifier)
             if (summary != null) NativeHtmlText(summary.children, context, Modifier.weight(1f))
             else {
                 val label =

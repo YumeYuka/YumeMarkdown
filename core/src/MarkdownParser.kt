@@ -1,0 +1,129 @@
+package moe.yumeyuka.markdown.core
+
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.MarkdownFlavourDescriptor
+import org.intellij.markdown.flavours.commonmark.CommonMarkFlavourDescriptor
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.CancellationToken
+import org.intellij.markdown.parser.MarkerProcessor
+import org.intellij.markdown.parser.MarkerProcessorFactory
+import org.intellij.markdown.parser.ProductionHolder
+import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
+import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
+import org.intellij.markdown.parser.MarkdownParser as IntelliJMarkdownParser
+
+/** The Markdown grammar used for local documents. */
+enum class MarkdownFlavor {
+    COMMONMARK,
+    GFM,
+}
+
+/** Parses local Markdown without executing or requesting any of its content. */
+object MarkdownParser {
+    fun parse(
+        markdown: String,
+        options: HtmlParseOptions = HtmlParseOptions(),
+        flavor: MarkdownFlavor = MarkdownFlavor.GFM,
+    ): Document {
+        require(options.maxHtmlBytes > 0 && options.maxNodes > 0 && options.maxDepth > 0)
+        if (markdown.exceedsUtf8Limit(options.maxHtmlBytes)) {
+            throw HtmlParseException("Markdown 超过允许的字节数")
+        }
+        val source = markdown.replace("\r\n", "\n").replace('\r', '\n').replace('\u0000', '\uFFFD')
+        val descriptor = when (flavor) {
+            MarkdownFlavor.COMMONMARK -> CommonMarkFlavourDescriptor(useSafeLinks = false)
+            MarkdownFlavor.GFM -> GFMFlavourDescriptor(
+                useSafeLinks = false,
+                makeHttpsAutoLinks = true,
+                useTagFilter = false,
+            )
+        }
+        val budget = MarkdownBudget(source.length, options)
+        val boundedDescriptor = object : MarkdownFlavourDescriptor by descriptor {
+            override val sequentialParserManager = object : SequentialParserManager() {
+                private val parsers = descriptor.sequentialParserManager.getParserSequence().map { parser ->
+                    // Both stock lexers recognize angle-bracket addresses; include their token in the autolink pass.
+                    if (parser !is AutolinkParser) parser
+                    else AutolinkParser(buildList {
+                        add(MarkdownTokenTypes.AUTOLINK)
+                        add(MarkdownTokenTypes.EMAIL_AUTOLINK)
+                        if (flavor == MarkdownFlavor.GFM) add(GFMTokenTypes.GFM_AUTOLINK)
+                    })
+                }
+
+                override fun getParserSequence() = parsers
+            }
+
+            override val markerProcessorFactory = object : MarkerProcessorFactory {
+                override fun createMarkerProcessor(productionHolder: ProductionHolder): MarkerProcessor<*> {
+                    budget.production = productionHolder
+                    return descriptor.markerProcessorFactory.createMarkerProcessor(productionHolder)
+                }
+            }
+        }
+        val tree = IntelliJMarkdownParser(
+            boundedDescriptor,
+            assertionsEnabled = false,
+            cancellationToken = budget,
+        ).buildMarkdownTreeFromString(source as CharSequence)
+        budget.checkTree(tree)
+        // Inert intermediate markup goes through the same URL, HTML and SVG policies as server HTML.
+        return GithubHtmlParser.parse(generateMarkdownHtml(source, tree, descriptor, options), options)
+    }
+}
+
+private class MarkdownBudget(sourceLength: Int, private val options: HtmlParseOptions) : CancellationToken {
+    // The syntax tree includes delimiters, wrappers and trivia that are absent from the HTML tree.
+    private val maxSyntaxNodes = options.maxNodes * 8L + 1_024
+    private val maxSyntaxDepth = (options.maxDepth * 2L + 4).coerceAtMost(512).toInt()
+    private var remainingSteps = sourceLength * 16L + maxSyntaxNodes * 16L
+    var production: ProductionHolder? = null
+    private var checkedNodes = 0
+    private var markerEnd = -1
+    private var markerDepth = 0
+
+    override fun checkCancelled() {
+        if (--remainingSteps < 0) tooManyNodes()
+        val nodes = production?.production ?: return
+        if (nodes.size > maxSyntaxNodes) tooManyNodes()
+        while (checkedNodes < nodes.size) {
+            val node = nodes[checkedNodes++]
+            when (node.type) {
+                MarkdownTokenTypes.BLOCK_QUOTE,
+                MarkdownTokenTypes.LIST_BULLET,
+                MarkdownTokenTypes.LIST_NUMBER -> {
+                    // Bound runs of explicit nested block markers while the parser is still opening them.
+                    if (node.range.first != markerEnd) markerDepth = 0
+                    markerEnd = node.range.last
+                    if (++markerDepth > options.maxDepth) tooDeep()
+                }
+                GFMTokenTypes.CHECK_BOX -> if (node.range.first == markerEnd) markerEnd = node.range.last
+            }
+        }
+    }
+
+    fun checkTree(root: ASTNode) {
+        production = null
+        var remaining = maxSyntaxNodes
+        fun visit(node: ASTNode, depth: Int) {
+            if (depth > maxSyntaxDepth) tooDeep()
+            if (--remaining < 0) tooManyNodes()
+            if (node.type == GFMElementTypes.TABLE) {
+                // GFM pads every short row to the header width, which can amplify sparse input.
+                val header = node.children.firstOrNull { it.type == GFMElementTypes.HEADER }
+                val columns = header?.children?.count { it.type == GFMTokenTypes.CELL } ?: 0
+                val rows = 1 + node.children.count { it.type == GFMElementTypes.ROW }
+                if (columns.toLong() * rows > options.maxNodes) tooManyNodes()
+            }
+            for (child in node.children) visit(child, depth + 1)
+        }
+        visit(root, 0)
+    }
+
+    private fun tooManyNodes(): Nothing = throw HtmlParseException("Markdown 节点数超过允许范围")
+
+    private fun tooDeep(): Nothing = throw HtmlParseException("Markdown 嵌套深度超过允许范围")
+}

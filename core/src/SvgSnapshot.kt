@@ -1,6 +1,6 @@
 package moe.yumeyuka.markdown.core
 
-import org.jsoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Element
 
 private val finalProperties =
     setOf(
@@ -58,14 +58,13 @@ internal fun nativeSvgSnapshot(root: Element): String {
         props["font"]?.let { font ->
             fontShorthand.matchEntire(font)?.destructured?.let { (weight, size, family) ->
                 props.remove("font")
-                if (weight.isNotEmpty()) props.putIfAbsent("font-weight", weight)
-                props.putIfAbsent("font-size", size)
-                props.putIfAbsent(
-                    "font-family",
+                if (weight.isNotEmpty()) props.getOrPut("font-weight") { weight }
+                props.getOrPut("font-size") { size }
+                props.getOrPut("font-family") {
                     family.lowercase().substringAfterLast(',').trim().takeIf {
                         it in setOf("sans-serif", "serif", "monospace")
-                    } ?: family,
-                )
+                    } ?: family
+                }
             }
         }
         props["transform"]?.let { transform ->

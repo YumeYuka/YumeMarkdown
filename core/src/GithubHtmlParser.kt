@@ -1,7 +1,13 @@
 package moe.yumeyuka.markdown.core
 
-import java.util.Collections
-import java.util.IdentityHashMap
+import com.fleeksoft.io.StringReader
+import com.fleeksoft.ksoup.nodes.Comment
+import com.fleeksoft.ksoup.nodes.DataNode
+import com.fleeksoft.ksoup.nodes.Document as DomDocument
+import com.fleeksoft.ksoup.nodes.Element
+import com.fleeksoft.ksoup.nodes.Node
+import com.fleeksoft.ksoup.nodes.TextNode
+import com.fleeksoft.ksoup.parser.Parser
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -9,19 +15,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Comment
-import org.jsoup.nodes.DataNode
-import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
-import org.jsoup.nodes.Node
-import org.jsoup.nodes.TextNode
-import org.jsoup.parser.Parser
-import org.jsoup.parser.StreamParser
 
 /** 只消费服务端 HTML；不解析 Markdown、不执行脚本，也不请求网络。 */
 object GithubHtmlParser {
-    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): HtmlDocument {
+    fun parse(html: String, options: HtmlParseOptions = HtmlParseOptions()): Document {
         require(options.maxHtmlBytes > 0 && options.maxNodes > 0 && options.maxDepth > 0)
         if (html.exceedsUtf8Limit(options.maxHtmlBytes)) {
             throw HtmlParseException("HTML 超过允许的字节数")
@@ -57,17 +54,18 @@ internal fun String.exceedsUtf8Limit(limit: Int): Boolean {
 private class ParseSession(private val options: HtmlParseOptions) {
     private val diagnostics = mutableListOf<HtmlDiagnostic>()
     private val anchors = linkedMapOf<String, HtmlAnchor>()
-    private val nodes = IdentityHashMap<Element, HtmlElement>()
-    private val specialSources = IdentityHashMap<Element, SpecialSource>()
-    private val imageCandidates = IdentityHashMap<Element, List<HtmlMediaCandidate>>()
-    private val imageLinks = IdentityHashMap<Element, String>()
+    // Ksoup Node compares and hashes by identity, independently of DOM mutations.
+    private val nodes = HashMap<Element, HtmlElement>()
+    private val specialSources = HashMap<Element, SpecialSource>()
+    private val imageCandidates = HashMap<Element, List<HtmlMediaCandidate>>()
+    private val imageLinks = HashMap<Element, String>()
     private val urls = HtmlUrlResolver(options)
     private val ancestorStack = ArrayList<String>()
     private var taskCount = 0
     private var hasRemoteImages = false
     private var remainingNodes = options.maxNodes
 
-    fun parse(html: String): HtmlDocument {
+    fun parse(html: String): Document {
         val document = parseBody(html)
         document.outputSettings().prettyPrint(false)
         val body = document.body()
@@ -75,7 +73,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
         sanitize(body)
         markViewerMentions(body)
         val children = convertChildren(body, "n")
-        return HtmlDocument(
+        return Document(
             children = children,
             anchors = freezeMap(anchors),
             plainText = HtmlPlainText.project(children),
@@ -90,13 +88,13 @@ private class ParseSession(private val options: HtmlParseOptions) {
         val host =
             sequenceOf(options.pageUrl, options.repositoryRootUrl)
                 .filterNotNull()
-                .mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }
+                .mapNotNull { parseHtmlUri(it)?.host }
                 .firstOrNull() ?: "github.com"
         body.getElementsByClass("user-mention").forEach { mention ->
             // viewer 样式由当前宿主账号决定，服务端旧 HTML 不能携带上一账号的高亮。
             mention.removeClass("user-mention-viewer")
             if (login != null) {
-                val target = runCatching { java.net.URI(mention.attr("href")) }.getOrNull()
+                val target = parseHtmlUri(mention.attr("href"))
                 if (
                     target?.host.equals(host, true) &&
                         target?.path?.trim('/')?.equals(login, true) == true
@@ -107,19 +105,41 @@ private class ParseSession(private val options: HtmlParseOptions) {
         }
     }
 
-    private fun parseBody(html: String): Document {
-        // Ordinary fragments cannot contain more than one explicit element per three characters.
-        // On large inputs stop before jsoup allocates the whole tree of e.g. a million <br> tags.
-        if (html.length / 3 < options.maxNodes) return Jsoup.parseBodyFragment(html)
-        val shell = Document.createShell("")
+    private fun parseBody(html: String): DomDocument {
+        val shell = DomDocument.createShell("")
         val body = shell.body()
-        StreamParser(Parser.htmlParser()).parseFragment(html, body, "").use { stream ->
-            var elements = 0
-            for (element in stream) {
-                if (element !is Document && ++elements > options.maxNodes)
-                    throw HtmlParseException("HTML 节点数超过允许范围")
+        // Ksoup's own depth cap silently truncates open elements. Reject over-budget input instead.
+        val parser = Parser.htmlParser().setMaxDepth(Int.MAX_VALUE)
+        val tree = parser.getTreeBuilder()
+        val verifyElementCount = html.length / 3 >= options.maxNodes
+        var elements = 0
+        tree.nodeListener { node, stackDepth ->
+            if (verifyElementCount && node is Element && node !is DomDocument &&
+                ++elements > options.maxNodes
+            ) {
+                throw HtmlParseException("HTML 节点数超过允许范围")
             }
-            body.appendChildren(stream.completeFragment())
+            if (stackDepth > options.maxDepth) {
+                // Foster parenting may put a node higher in the DOM than on the open-element stack.
+                var depth = 0
+                var parent = node.parent()
+                while (parent != null && parent !is DomDocument) {
+                    if (++depth > options.maxDepth)
+                        throw HtmlParseException("HTML 嵌套深度超过允许范围")
+                    parent = parent.parent()
+                }
+            }
+        }
+        try {
+            tree.initialiseParse(StringReader(html), "", parser)
+            tree.initialiseParseFragment(body)
+            while (tree.stepParser()) {
+                // The listener stops oversized input before the complete tree is allocated.
+            }
+            body.appendChildren(tree.completeParseFragment())
+        } finally {
+            tree.nodeListener(null)
+            tree.completeParse()
         }
         return shell
     }
@@ -157,6 +177,11 @@ private class ParseSession(private val options: HtmlParseOptions) {
                         for (i in children.lastIndex downTo 0) {
                             pending.add(children[i] to parentInSvg)
                         }
+                        continue
+                    }
+                    if (tag == "svg" && !options.features.svg) {
+                        val label = node.attr("aria-label").ifBlank { node.selectFirst("title")?.text().orEmpty() }
+                        if (label.isNotBlank()) node.replaceWith(TextNode(label)) else node.remove()
                         continue
                     }
                     val inSvg = parentInSvg || tag == "svg"
@@ -282,7 +307,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
 
     private fun convertChildren(parent: Element, prefix: String): List<HtmlNode> {
         val prose =
-            parent.normalName() in ProseTags &&
+            options.features.math && parent.normalName() in ProseTags &&
                 parent !in specialSources &&
                 ancestorStack.size + 2 <= options.maxDepth
         val result = mutableListOf<HtmlNode>()
@@ -291,7 +316,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
             when (node) {
                 is Element -> result += convertElement(node, key)
                 is TextNode -> {
-                    val text = node.wholeText
+                    val text = node.getWholeText()
                     if (prose && remainingNodes > 0 && ('$' in text || '\\' in text)) {
                         appendProse(result, key, text)
                     } else result += HtmlText(key, text)
@@ -321,7 +346,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
                     id,
                     "math-renderer",
                     emptyMap(),
-                    listOf(HtmlText("$id.0", math.source)),
+                    freeze(listOf(HtmlText("$id.0", math.source))),
                     HtmlSemantic(HtmlSemanticKind.MATH, math = math),
                 )
             start = end
@@ -342,12 +367,12 @@ private class ParseSession(private val options: HtmlParseOptions) {
                 rawId == null && rawName == null -> emptyList()
                 rawId != null && rawName != null && rawId != rawName ->
                     freeze(listOf(rawId, rawName))
-                else -> listOf(rawId ?: rawName!!)
+                else -> freeze(listOf(rawId ?: rawName!!))
             }
         if (names.isNotEmpty()) {
             val frozenAncestors = freeze(ancestorStack)
             names.forEach { name ->
-                anchors.putIfAbsent(name, HtmlAnchor(name, key, frozenAncestors))
+                if (name !in anchors) anchors[name] = HtmlAnchor(name, key, frozenAncestors)
             }
         }
         // 任务编号在进入子节点前生成，严格保持官方 querySelectorAll 的前序 DOM 次序。
@@ -490,7 +515,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
                 tag == "math-renderer" ||
                 tag == "math" ||
                 classes.any { it in MathClasses }
-        if (math) {
+        if (math && options.features.math) {
             val source =
                 firstAttribute(element, "data-math", "data-latex", "data-source", "data-code")
                     ?: element.selectFirst("annotation[encoding=application/x-tex]")?.wholeText()
@@ -509,6 +534,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
             if (stripped.isBlank()) invalidMetadata("math source missing")
             return SpecialSource(math = HtmlMath(stripped, display))
         }
+        if (!options.features.mermaid) return null
         val mermaidMarker =
             element.attr("data-type").equals("mermaid", true) ||
                 classes.any { it in MermaidClasses } ||
@@ -908,7 +934,10 @@ private fun isSafeSvgAnimationValue(name: String, value: String): Boolean {
 }
 
 private val LocalSvgReferencePattern =
-    Regex("url\\(\\s*(['\"]?)#[-A-Za-z0-9_.:]+\\1\\s*\\)", RegexOption.IGNORE_CASE)
+    Regex(
+        """url\(\s*(?:#[-A-Za-z0-9_.:]+|'#[-A-Za-z0-9_.:]+'|"#[-A-Za-z0-9_.:]+")\s*\)""",
+        RegexOption.IGNORE_CASE,
+    )
 
 private fun isLocalSvgReference(value: String): Boolean {
     if (!SvgCssUrl.containsMatchIn(value)) return true
@@ -924,12 +953,6 @@ private fun isImage(element: Element): Boolean =
 
 private fun canonicalAttribute(name: String): String =
     SvgAttributeNames[name.lowercase()] ?: name.lowercase()
-
-internal fun <T> freeze(values: Collection<T>): List<T> =
-    if (values.isEmpty()) emptyList() else Collections.unmodifiableList(ArrayList(values))
-
-private fun <K, V> freezeMap(values: Map<K, V>): Map<K, V> =
-    if (values.isEmpty()) emptyMap() else Collections.unmodifiableMap(LinkedHashMap(values))
 
 private val RemovedTags =
     setOf(
