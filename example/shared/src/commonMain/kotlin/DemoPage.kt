@@ -9,7 +9,8 @@ package moe.yumeyuka.markdown.sample
 
 import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.DocumentParser
-import moe.yumeyuka.markdown.core.GithubTaskIssue
+import moe.yumeyuka.markdown.core.GithubReferenceSnapshot
+import moe.yumeyuka.markdown.core.GithubReferenceState
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 
 private val readmeOptions = HtmlParseOptions(
@@ -47,9 +48,16 @@ internal enum class DemoPage(
         HtmlParseOptions(
             pageUrl = "https://github.com/octo-org/octo-repo/pull/16",
             viewerLogin = "YumeYuka",
-            taskIssues = mapOf(
-                "octo-org/octo-repo#739" to GithubTaskIssue("Convert text into issues", closed = true),
-                "octo-org/octo-repo#740" to GithubTaskIssue("Keep issue state and checkboxes in sync", closed = false),
+            references = mapOf(
+                "octo-org/octo-repo#739" to GithubReferenceSnapshot("Convert text into issues", GithubReferenceState.ISSUE_CLOSED),
+                "octo-org/octo-repo#740" to GithubReferenceSnapshot("Keep issue state and checkboxes in sync", GithubReferenceState.ISSUE_OPEN),
+                "octo-org/octo-repo#741" to GithubReferenceSnapshot("Prototype the editor", GithubReferenceState.PR_DRAFT),
+                "octo-org/octo-repo#742" to GithubReferenceSnapshot("Add keyboard shortcuts", GithubReferenceState.PR_OPEN),
+                "octo-org/octo-repo#743" to GithubReferenceSnapshot("Ship the new checklist", GithubReferenceState.PR_MERGED),
+                "octo-org/tools#44" to GithubReferenceSnapshot("Replace the old exporter", GithubReferenceState.PR_CLOSED),
+                "octo-org/octo-repo#745" to GithubReferenceSnapshot("Which shortcuts should we use?", GithubReferenceState.DISCUSSION_OPEN),
+                "octo-org/octo-repo#746" to GithubReferenceSnapshot("How do I export a list?", GithubReferenceState.DISCUSSION_ANSWERED),
+                "octo-org/octo-repo#747" to GithubReferenceSnapshot("Preview feedback", GithubReferenceState.DISCUSSION_CLOSED),
             ),
         ),
         canEditTasks = true,
@@ -97,7 +105,7 @@ private fun overviewSource() = """
     | **Syntax** | Jump to a heading, a folded note or a footnote |
     | **Images** | Switch themes to change the picture |
     | **Discussion** | Edit a task and a color value |
-    | **References** | Compare tracked issues and editable tasks |
+    | **References** | Compare PR, issue and discussion states |
     | **Code** and **Languages** | Copy a block or change its language |
     | **Math** and **Diagrams** | Edit a formula or a Mermaid chart |
     | **Profile** and **SVG** | Explore a contribution calendar and animated graphics |

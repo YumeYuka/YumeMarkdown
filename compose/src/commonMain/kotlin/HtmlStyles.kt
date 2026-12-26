@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import moe.yumeyuka.markdown.core.GithubReferenceState
 
 /** 颜色由宿主提供；默认派生色仅继承宿主调色板，不绑定应用主题。 */
 @Immutable
@@ -220,8 +221,7 @@ data class HtmlStrings(
     val copiedCode: String = "",
     val wrapCode: String = "",
     val unwrapCode: String = "",
-    val issueOpen: String = "",
-    val issueClosed: String = "",
+    val referenceStates: Map<GithubReferenceState, String> = emptyMap(),
 )
 
 @Immutable

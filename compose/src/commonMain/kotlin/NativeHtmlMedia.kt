@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import moe.yumeyuka.markdown.core.GithubReferenceState
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.isImageSelfLink
 
@@ -329,18 +331,71 @@ internal fun HtmlElement.nativeHtmlCssLength(
 }
 
 @Composable
-internal fun NativeTaskIssueIcon(closed: Boolean, palette: HtmlPalette, modifier: Modifier) {
-    val color = palette.alertColor(if (closed) "caution" else "tip")
+internal fun NativeReferenceIcon(state: GithubReferenceState, palette: HtmlPalette, modifier: Modifier) {
+    val color = when (state) {
+        GithubReferenceState.ISSUE_OPEN -> palette.alertColor("tip")
+        GithubReferenceState.ISSUE_CLOSED -> palette.alertColor("caution")
+        GithubReferenceState.ISSUE_NOT_PLANNED, GithubReferenceState.DISCUSSION_CLOSED -> palette.textSecondary
+        GithubReferenceState.PR_DRAFT -> palette.referenceIconColors["octicon-git-pull-request-draft"]
+        GithubReferenceState.PR_OPEN -> palette.referenceIconColors["octicon-git-pull-request"]
+        GithubReferenceState.PR_CLOSED -> palette.referenceIconColors["octicon-git-pull-request-closed"]
+        GithubReferenceState.PR_MERGED -> palette.referenceIconColors["octicon-git-merge"]
+        GithubReferenceState.DISCUSSION_OPEN -> palette.link
+        GithubReferenceState.DISCUSSION_ANSWERED -> palette.alertColor("tip")
+    } ?: palette.textSecondary
     Canvas(modifier) {
         val unit = size.minDimension / 16f
         val stroke = 1.5f * unit
-        drawCircle(color, 7.25f * unit, style = Stroke(stroke))
-        if (closed) {
-            val corner = Offset(7f, 10.5f) * unit
-            drawLine(color, Offset(4.5f, 8f) * unit, corner, stroke, StrokeCap.Round)
-            drawLine(color, corner, Offset(11.5f, 6f) * unit, stroke, StrokeCap.Round)
-        } else {
-            drawCircle(color, 1.5f * unit)
+        fun line(x: Float, y: Float, toX: Float, toY: Float) =
+            drawLine(color, Offset(x, y) * unit, Offset(toX, toY) * unit, stroke, StrokeCap.Round)
+        fun node(x: Float, y: Float) =
+            drawCircle(color, 1.6f * unit, Offset(x, y) * unit, style = Stroke(stroke))
+        fun check() {
+            line(4.5f, 7.5f, 7f, 10f)
+            line(7f, 10f, 11.5f, 5.5f)
+        }
+        when (state) {
+            GithubReferenceState.ISSUE_OPEN, GithubReferenceState.ISSUE_CLOSED, GithubReferenceState.ISSUE_NOT_PLANNED -> {
+                drawCircle(color, 7.25f * unit, style = Stroke(stroke))
+                if (state == GithubReferenceState.ISSUE_CLOSED) check()
+                else if (state == GithubReferenceState.ISSUE_NOT_PLANNED) line(3f, 13f, 13f, 3f)
+                else drawCircle(color, 1.5f * unit)
+            }
+            GithubReferenceState.PR_MERGED -> {
+                node(3f, 3f)
+                node(3f, 13f)
+                node(13f, 9f)
+                line(3f, 4.6f, 3f, 11.4f)
+                line(3f, 5f, 7f, 9f)
+                line(7f, 9f, 11.4f, 9f)
+            }
+            GithubReferenceState.PR_DRAFT, GithubReferenceState.PR_OPEN, GithubReferenceState.PR_CLOSED -> {
+                node(3f, 3f)
+                node(3f, 13f)
+                node(13f, 13f)
+                line(3f, 4.6f, 3f, 11.4f)
+                if (state == GithubReferenceState.PR_CLOSED) {
+                    line(9f, 2f, 14f, 7f)
+                    line(9f, 7f, 14f, 2f)
+                } else if (state == GithubReferenceState.PR_DRAFT) {
+                    for (y in 2..10 step 4) drawCircle(color, unit, Offset(13f, y.toFloat()) * unit)
+                } else {
+                    line(13f, 11.4f, 13f, 3f)
+                    line(13f, 3f, 8f, 3f)
+                    line(8f, 3f, 10f, 1f)
+                    line(8f, 3f, 10f, 5f)
+                }
+            }
+            GithubReferenceState.DISCUSSION_OPEN, GithubReferenceState.DISCUSSION_ANSWERED,
+            GithubReferenceState.DISCUSSION_CLOSED -> {
+                drawRoundRect(color, Offset(unit, 2f * unit), Size(14f * unit, 10f * unit),
+                    CornerRadius(2f * unit), style = Stroke(stroke))
+                line(4f, 12f, 4f, 15f)
+                line(4f, 15f, 7f, 12f)
+                if (state == GithubReferenceState.DISCUSSION_ANSWERED) check()
+                else if (state == GithubReferenceState.DISCUSSION_CLOSED) line(5f, 7f, 11f, 7f)
+                else for (x in 5..11 step 3) drawCircle(color, unit, Offset(x.toFloat(), 7f) * unit)
+            }
         }
     }
 }
@@ -352,7 +407,7 @@ internal fun NativeHtmlTask(
     modifier: Modifier = Modifier,
 ) {
     val task = element.semantic.task ?: return
-    val tracked = element.semantic.taskIssue != null
+    val tracked = element.semantic.listReference != null
     val callback = context.actions.onTaskChanged.takeUnless { tracked }
     val enabled = callback != null
     val palette = context.style.palette

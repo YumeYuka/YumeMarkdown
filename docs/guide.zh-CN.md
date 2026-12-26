@@ -29,7 +29,8 @@ fun Reader(source: String, isHtml: Boolean) {
 同一段文字在 README 和评论中的含义可能不同。例如，评论里的 `#42` 可以链接到当前仓库的 Issue。通过 `HtmlParseOptions` 传入页面 URL 即可识别这些引用，无需 GitHub 令牌或 API 请求。
 
 ```kotlin
-import moe.yumeyuka.markdown.core.GithubTaskIssue
+import moe.yumeyuka.markdown.core.GithubReferenceSnapshot
+import moe.yumeyuka.markdown.core.GithubReferenceState
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 import moe.yumeyuka.markdown.core.MarkdownParser
 
@@ -37,13 +38,15 @@ fun parseComment(source: String) = MarkdownParser.parse(
     markdown = source,
     options = HtmlParseOptions(
         pageUrl = "https://github.com/octocat/Hello-World/issues/1",
-        taskIssues = mapOf("octocat/hello-world#42" to GithubTaskIssue("更新指南", closed = true)),
+        references = mapOf("octocat/hello-world#42" to GithubReferenceSnapshot("更新指南", GithubReferenceState.PR_MERGED)),
     ),
 )
 ```
 
 - Issue、Pull Request 和 Discussion 页面的 URL 会启用评论换行、仓库引用和行内颜色预览。
-- 要展开 `- [ ] #42` 或完整议题 URL，在 `taskIssues` 中按小写 `owner/repo#编号` 传入当前用户可见的议题快照。仅当整条任务描述就是该引用时，才显示标题和状态。此时勾选框跟随议题状态，不受源码标记控制，也不能手动勾选。缺少快照时保留原链接和勾选行为。
+- 在 `references` 中按小写 `owner/repo#编号` 传入当前用户可见的快照。会话列表中，单独的 `#42`、`GH-42`、`owner/repo#42` 或完整议题、拉取请求、讨论 URL 会展开标题和状态。正文中保留短链接，自定义链接文字、评审锚点和文件链接不变。
+- 关联任务的勾选框跟随快照，不能手动修改。已合并或已关闭的 PR 显示勾选，草稿和开放的 PR 不勾选。讨论有回答不等于已关闭。缺少快照时保留普通链接和任务编辑行为。
+- 会话中，同仓库的标签 URL 显示为可点击徽标。名称含句点或跨仓库的标签保留原 URL。徽标使用本地主题色，不查询远端标签配置。
 - 对于 GitHub README，请设置 `repositoryRootUrl` 和 `readme = true`。本地 GFM 会根据 `ref`（默认 `HEAD`）解析 `./docs/guide.md`、`/LICENSE` 等路径。对于子目录中的 README，还需传入文件的 `pageUrl` 和对应的 `ref`。Issue 编号保留为纯文本，服务端 HTML 中的站点相对链接不变。
 - `MarkdownParser.parse` 是同步调用。处理长文档时，在目标平台支持的情况下将解析放到后台线程，或在 Compose 中用 `rememberMarkdownDocument` 自行处理 `MarkdownState.Loading`、`Ready` 和 `Failed` 状态。
 
@@ -135,7 +138,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 - **Syntax**：六级标题、文本样式、引用与换行、嵌套列表、表格、五类提示、锚点、脚注、表情短码、注释和转义。
 - **Images**：相对路径、图片链接和随明暗主题切换的 `<picture>`。示例只从包内加载三张 README 图片，其他图片显示替代文本。
-- **Discussion** 和 **References**：任务清单、色块、提及、议题、拉取请求、提交和永久链接。**References** 的前两条任务使用离线议题快照，第三条可手动勾选。示例不联网查询状态、展开代码片段、发送通知或关闭议题。
+- **Discussion** 和 **References**：任务、色块、提及、议题、PR、讨论、评审建议、提交和永久链接。**References** 使用离线快照，第三条任务可手动勾选。示例不会应用评审建议、关闭议题或合并 PR。
 - **Code** 和 **Languages**：缩进、围栏、嵌套代码块，以及每种内置高亮语言的示例。
 - **Math** 和 **Diagrams**：行内和独立公式、矩阵、分段函数、Mermaid 流程图与时序图。GeoJSON、TopoJSON 和 ASCII STL 仅显示源码。
 - **Profile**、**SVG**、**HTML** 和 **Long read**：本地生成的[贡献日历](../example/shared/src/commonMain/kotlin/ProfileArt.kt)、雷达动画、HTML 片段和长文目录跳转。

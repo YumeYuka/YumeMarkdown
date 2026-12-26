@@ -18,12 +18,25 @@ data class HtmlParseOptions(
     val maxDepth: Int = 256,
     val viewerLogin: String? = null,
     val features: DocumentFeatures = DocumentFeatures(),
-    /** Visible issue snapshots keyed by lowercase `owner/repo#number`. No network access during parsing. */
-    val taskIssues: Map<String, GithubTaskIssue> = emptyMap(),
+    /** Viewer-visible snapshots keyed by lowercase `owner/repo#number`. Parsing never fetches them. */
+    val references: Map<String, GithubReferenceSnapshot> = emptyMap(),
 )
 
 /** The title is literal text, not Markdown or HTML. */
-data class GithubTaskIssue(val title: String, val closed: Boolean)
+data class GithubReferenceSnapshot(val title: String, val state: GithubReferenceState)
+
+enum class GithubReferenceState(internal val path: String, val closed: Boolean) {
+    ISSUE_OPEN("issues", false),
+    ISSUE_CLOSED("issues", true),
+    ISSUE_NOT_PLANNED("issues", true),
+    PR_DRAFT("pull", false),
+    PR_OPEN("pull", false),
+    PR_MERGED("pull", true),
+    PR_CLOSED("pull", true),
+    DISCUSSION_OPEN("discussions", false),
+    DISCUSSION_ANSWERED("discussions", false),
+    DISCUSSION_CLOSED("discussions", true),
+}
 
 /** Disabled features leave prose and code as text, and replace inline SVG with its accessible label. */
 data class DocumentFeatures(
@@ -195,8 +208,8 @@ data class HtmlSemantic(
     val alert: HtmlAlert? = null,
     val media: HtmlMedia? = null,
     val anchorNames: List<String> = emptyList(),
-    /** Shared by the status-controlled checkbox and its issue link. */
-    val taskIssue: GithubTaskIssue? = null,
+    /** An expanded list reference and, for tasks, its status-controlled checkbox. */
+    val listReference: GithubReferenceSnapshot? = null,
 )
 
 data class HtmlTask(val position: Int, val checked: Boolean, val disabled: Boolean)

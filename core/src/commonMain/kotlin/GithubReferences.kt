@@ -44,7 +44,7 @@ internal fun enrichGithubReferences(body: Element, options: HtmlParseOptions, re
                     null
                 }
                 is TextNode -> if (eligible && depth + 2 <= options.maxDepth && budget.canAddLink) {
-                    githubLinksInText(child, repository, budget)
+                    githubLinksInText(child, repository, budget, options.references)
                 } else null
                 else -> null
             }
@@ -67,19 +67,22 @@ internal fun enrichGithubReferences(body: Element, options: HtmlParseOptions, re
 internal fun isGithubConversation(options: HtmlParseOptions): Boolean =
     githubConversationRepository(options, allowCommitAndRoot = false) != null
 
-/** Only expand a whole task label. Keep prose, custom links, code and child tasks independent. */
-internal fun githubTaskIssue(parent: Element, issues: Map<String, GithubTaskIssue>): GithubTaskIssue? {
+/** A standalone list reference may follow a task marker. Never replace authored prose or links. */
+internal fun githubListReference(
+    parent: Element,
+    references: Map<String, GithubReferenceSnapshot>,
+): GithubReferenceSnapshot? {
     val item = if (parent.normalName() == "p") parent.parent() ?: return null else parent
-    if (item.normalName() != "li" || !item.hasClass("task-list-item")) return null
-    var checkbox = false
+    if (item.normalName() != "li") return null
+    var needsCheckbox = item.hasClass("task-list-item")
     var link: Element? = null
     for (child in parent.childNodes()) {
         if (child is TextNode && child.getWholeText().isBlank()) continue
         if (child !is Element) return null
         when {
-            !checkbox && child.normalName() == "input" && child.hasClass("task-list-item-checkbox") ->
-                checkbox = true
-            checkbox && link == null && child.normalName() == "a" && child.hasClass("issue-link") ->
+            needsCheckbox && child.normalName() == "input" && child.hasClass("task-list-item-checkbox") ->
+                needsCheckbox = false
+            !needsCheckbox && link == null && child.normalName() == "a" && child.hasClass("issue-link") ->
                 link = child
             link != null && (child.normalName() == "ul" || child.normalName() == "ol") -> continue
             else -> return null
@@ -90,19 +93,19 @@ internal fun githubTaskIssue(parent: Element, issues: Map<String, GithubTaskIssu
     val uri = githubHttpsUri(anchor.attr("href")) ?: return null
     if (uri.rawQuery != null || uri.rawFragment != null) return null
     val parts = githubPath(uri)
-    if (parts.size != 4 || parts[2] != "issues" || !GithubIssueNumber.matches(parts[3])) return null
+    if (parts.size != 4 || !GithubIssueNumber.matches(parts[3])) return null
     val repository = githubRepository(parts[0], parts[1]) ?: return null
-    return issues["${repository.path.lowercase()}#${parts[3]}"]?.takeIf { it.title.isNotBlank() }
+    return repository.snapshot(parts[3], references)?.takeIf { it.state.path == parts[2] }
 }
 
-internal fun githubTaskIssueLabel(anchor: Element, key: String, issue: GithubTaskIssue): List<HtmlNode> {
+internal fun githubReferenceLabel(anchor: Element, key: String, reference: GithubReferenceSnapshot): List<HtmlNode> {
     val label = (anchor.childNode(0) as TextNode).getWholeText()
     val number = if (label.startsWith("GH-", ignoreCase = true)) "#${label.drop(3)}" else label
     val shorthand = HtmlElement(
         "$key.number", "span", mapOf("class" to "issue-shorthand"),
         listOf(HtmlText("$key.number.0", " $number")), HtmlSemantic(),
     )
-    return freeze(listOf(HtmlText("$key.title", issue.title), shorthand))
+    return freeze(listOf(HtmlText("$key.title", reference.title), shorthand))
 }
 
 private data class GithubProseScope(val element: Element, val depth: Int, val eligible: Boolean)
@@ -127,6 +130,7 @@ private fun githubLinksInText(
     node: TextNode,
     repository: GithubRepository?,
     budget: GithubLinkBudget,
+    references: Map<String, GithubReferenceSnapshot>,
 ): List<Node>? {
     val text = node.getWholeText()
     var replacement: MutableList<Node>? = null
@@ -163,7 +167,7 @@ private fun githubLinksInText(
         if (start == 0 && node.previousSibling().joinsGithubToken(after = true)) continue
         if (tokenEnd == text.length && node.nextSibling().joinsGithubToken(after = false)) continue
         val written = text.substring(start, end)
-        val link = githubReference(written, repository) ?: continue
+        val link = githubReference(written, repository, references) ?: continue
         // The preceding text node (or the original unsplit text on the first match) is already counted.
         val addedNodes = 1 + (if (start > copiedUntil) 1 else 0) + (if (end < text.length) 1 else 0)
         if (!budget.take(addedNodes, link)) continue
@@ -199,11 +203,18 @@ private data class GithubRepository(val owner: String, val name: String) {
 
     fun isSameAs(other: GithubRepository): Boolean =
         owner.equals(other.owner, ignoreCase = true) && name.equals(other.name, ignoreCase = true)
+
+    fun snapshot(number: String, references: Map<String, GithubReferenceSnapshot>): GithubReferenceSnapshot? =
+        if (references.isEmpty()) null else references["${path.lowercase()}#$number"]?.takeIf { it.title.isNotBlank() }
 }
 
 private data class GithubReference(val href: String, val label: String? = null, val cssClass: String? = null)
 
-private fun githubReference(written: String, repository: GithubRepository?): GithubReference? {
+private fun githubReference(
+    written: String,
+    repository: GithubRepository?,
+    references: Map<String, GithubReferenceSnapshot>,
+): GithubReference? {
     if ('@' in written && GithubEmail.matches(written)) {
         val href = "mailto:$written"
         return GithubReference(href).takeIf { isSafeHtmlMailto(href) }
@@ -228,8 +239,9 @@ private fun githubReference(written: String, repository: GithubRepository?): Git
         val number = written.substring(if (hash >= 0) hash + 1 else 3)
         if (!GithubIssueNumber.matches(number)) return null
         val target = if (hash <= 0) repository else githubRepository(written.substring(0, hash)) ?: return null
-        // GitHub's issue URL redirects to the pull request for PR numbers; the local renderer cannot know which it is.
-        return GithubReference("$GithubOrigin/${target.path}/issues/$number", cssClass = "issue-link")
+        // Without a snapshot GitHub can still redirect an issue URL to the corresponding PR.
+        val path = target.snapshot(number, references)?.state?.path ?: "issues"
+        return GithubReference("$GithubOrigin/${target.path}/$path/$number", cssClass = "issue-link")
     }
     val at = written.indexOf('@')
     val sha = if (at >= 0) written.substring(at + 1) else written
@@ -286,7 +298,13 @@ private fun githubUrlReference(href: String, repository: GithubRepository): Gith
     val name = parts[3]
     val same = repository.isSameAs(target)
     val label = when (parts[2]) {
-        "issues", "pull" -> {
+        "labels" -> {
+            if (!same) return null
+            val text = decodeHtmlAnchor(name)
+            if (text.isBlank() || text.any { it == '.' || it == '\uFFFD' || it.isISOControl() }) return null
+            return GithubReference(href, text, cssClass = "issue-label")
+        }
+        "issues", "pull", "discussions" -> {
             if (!GithubIssueNumber.matches(name)) return null
             if (same) "#$name" else "${target.path}#$name"
         }

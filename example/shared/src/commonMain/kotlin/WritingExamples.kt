@@ -50,7 +50,37 @@ internal fun referencesSource() = """
     - [ ] https://github.com/octo-org/octo-repo/issues/740
     - [ ] Add delight to the experience when all tasks are complete :tada:
 
-    The first two boxes follow offline issue snapshots for `octo-org/octo-repo`. Try checking the third task or changing a number in the source.
+    ## Pull requests
+
+    - [ ] #741
+    - [ ] GH-742
+    - [x] https://github.com/octo-org/octo-repo/pull/743
+    - [x] octo-org/tools#44
+
+    Draft, open, merged and closed without merging, in order. These boxes follow offline snapshots. Only the plain task above is editable.
+
+    ## Discussions
+
+    - https://github.com/octo-org/octo-repo/discussions/745
+    - #746
+    - #747
+
+    In prose, #741 and https://github.com/octo-org/octo-repo/pull/743 stay short. [Review the changes](https://github.com/octo-org/octo-repo/pull/743/files) keeps its label.
+
+    ## Review comments
+
+    Use a `suggestion` fence in a line review to propose a replacement:
+
+    ```suggestion
+    return tasks.filter { it.isOpen }
+    ```
+
+    Without a selected diff and review permissions this is just code. Compare the original and proposed lines:
+
+    ```diff
+    -return tasks
+    +return tasks.filter { it.isOpen }
+    ```
 
     ## People and teams
 
@@ -85,9 +115,13 @@ internal fun referencesSource() = """
 
     ## What stays on GitHub
 
-    Closes #12, Fixes github/docs#14, Resolves #15 and Duplicate of #16 link to issues here. This preview cannot change their state, notify people, upload files or expand a code snippet.
+    Closes #12, FIXES: github/docs#14, resolves #15. Duplicate of #16.
 
-    A label such as https://github.com/github/docs/labels/enhancement stays a URL. Custom references like `TEAM-42` need repository settings; short hashes need a lookup.
+    GitHub recognizes `close`, `fix` and `resolve` (also `closes`, `closed`, `fixes`, `fixed`, `resolves`, `resolved`) in PR descriptions targeting the default branch. Repeat the keyword for each issue. The preview only links the references; it cannot close issues, send notifications or upload files.
+
+    Same-repository label: https://github.com/octo-org/octo-repo/labels/good%20first%20issue
+
+    A different repository's label, https://github.com/github/docs/labels/enhancement, stays a URL. Custom references like `TEAM-42` need repository settings; short hashes need a lookup.
 """.trimIndent()
 
 internal fun mathSource() = $$$"""

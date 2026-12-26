@@ -26,7 +26,8 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import moe.yumeyuka.markdown.core.GithubTaskIssue
+import moe.yumeyuka.markdown.core.GithubReferenceSnapshot
+import moe.yumeyuka.markdown.core.GithubReferenceState
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 import moe.yumeyuka.markdown.core.MarkdownParser
@@ -66,15 +67,16 @@ class MarkdownSceneTest {
     }
 
     @Test
-    fun trackedTitlesOpenIssuesButOnlyPlainTasksEmitEdits() {
+    fun trackedTitlesOpenTheirOwnTargetsButOnlyPlainTasksEmitEdits() {
         val repo = "https://github.com/owner/repo"
         val document = MarkdownParser.parse(
-            "- [ ] #1\n- [x] $repo/issues/2\n- [ ] Publish",
+            "- [ ] #1\n- [x] $repo/issues/2\n- [ ] Publish\n- [ ] $repo/discussions/4",
             HtmlParseOptions(
                 pageUrl = "$repo/issues/3",
-                taskIssues = mapOf(
-                    "owner/repo#1" to GithubTaskIssue("Prepare release", closed = true),
-                    "owner/repo#2" to GithubTaskIssue("Review changes", closed = false),
+                references = mapOf(
+                    "owner/repo#1" to GithubReferenceSnapshot("Prepare release", GithubReferenceState.PR_MERGED),
+                    "owner/repo#2" to GithubReferenceSnapshot("Review changes", GithubReferenceState.ISSUE_OPEN),
+                    "owner/repo#4" to GithubReferenceSnapshot("User feedback", GithubReferenceState.DISCUSSION_OPEN),
                 ),
             ),
         )
@@ -99,8 +101,10 @@ class MarkdownSceneTest {
             click(6f, 68f)
             click(70f, 12f)
             click(70f, 40f)
+            click(6f, 96f)
+            click(70f, 96f)
             assertEquals(listOf(2 to true), edits)
-            assertEquals(listOf("$repo/issues/1", "$repo/issues/2"), links)
+            assertEquals(listOf("$repo/pull/1", "$repo/issues/2", "$repo/discussions/4"), links)
         }
     }
 

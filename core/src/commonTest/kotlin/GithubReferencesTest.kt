@@ -128,9 +128,9 @@ class GithubReferencesTest {
     fun trackedTasksUseRepositoryScopedSnapshotsAndKeepSourcePositions() {
         val options = HtmlParseOptions(
             pageUrl = "$Repo/issues/8",
-            taskIssues = mapOf(
-                "acme/widget#19" to GithubTaskIssue("Fix <b>literal</b> & #20", closed = true),
-                "other/tools#19" to GithubTaskIssue("Still open", closed = false),
+            references = mapOf(
+                "acme/widget#19" to GithubReferenceSnapshot("Fix <b>literal</b> & #20", GithubReferenceState.ISSUE_CLOSED),
+                "other/tools#19" to GithubReferenceSnapshot("Still open", GithubReferenceState.ISSUE_OPEN),
             ),
         )
         val source = "- [ ] #19\n  - [x] https://github.com/Other/Tools/issues/19\n- [ ] GH-19\n- [ ] Ship"
@@ -147,17 +147,92 @@ class GithubReferencesTest {
             document.links().map { it.textContent() },
         )
         assertTrue("Still open Other/Tools#19" in document.plainText)
-        val reopened = options.copy(taskIssues = mapOf("acme/widget#19" to GithubTaskIssue("Reopened", false)))
+        val reopened = options.copy(
+            references = mapOf("acme/widget#19" to GithubReferenceSnapshot("Reopened", GithubReferenceState.ISSUE_OPEN)),
+        )
         val updated = MarkdownParser.parse(source, reopened)
         assertEquals(listOf(false, true, false, false), updated.elements("input").map { it.semantic.task?.checked })
         assertTrue("Reopened #19" in updated.plainText)
     }
 
     @Test
+    fun pullRequestsAndDiscussionsExpandInListsButNotInProse() {
+        val options = HtmlParseOptions(
+            pageUrl = "$Repo/pull/13/files",
+            references = mapOf(
+                "acme/widget#7" to GithubReferenceSnapshot("Draft", GithubReferenceState.PR_DRAFT),
+                "acme/widget#8" to GithubReferenceSnapshot("Review", GithubReferenceState.PR_OPEN),
+                "other/tools#7" to GithubReferenceSnapshot("Shipped", GithubReferenceState.PR_MERGED),
+                "acme/widget#9" to GithubReferenceSnapshot("Abandoned", GithubReferenceState.PR_CLOSED),
+                "acme/widget#10" to GithubReferenceSnapshot("Question", GithubReferenceState.DISCUSSION_ANSWERED),
+                "acme/widget#11" to GithubReferenceSnapshot("Recap", GithubReferenceState.DISCUSSION_CLOSED),
+            ),
+        )
+        val source = """
+            - [x] #7
+            - [x] GH-8
+            - [ ] Other/Tools#7
+            - [ ] $Repo/pull/9
+            - [x] $Repo/discussions/10
+            - [ ] #11
+
+            1. #7
+            2. $Repo/discussions/10
+
+            Closes: #7, fixes GH-8, resolves Other/Tools#7. See $Repo/discussions/10.
+        """.trimIndent()
+        val document = MarkdownParser.parse(source, options)
+        assertEquals(listOf(false, false, true, true, false, true),
+            document.elements("input").map { it.semantic.task?.checked })
+        val links = document.links()
+        assertEquals(
+            listOf("Draft #7", "Review #8", "Shipped Other/Tools#7", "Abandoned #9", "Question #10", "Recap #11",
+                "Draft #7", "Question #10", "#7", "GH-8", "Other/Tools#7", "#10"),
+            links.map { it.textContent() },
+        )
+        assertEquals(
+            listOf("$Repo/pull/7", "$Repo/pull/8", "$Origin/Other/Tools/pull/7", "$Repo/discussions/10"),
+            document.hrefs().takeLast(4),
+        )
+        assertTrue(links.takeLast(4).all { it.semantic.listReference == null })
+    }
+
+    @Test
+    fun pullReferencesPreserveExplicitLabelsAndReviewDeepLinks() {
+        val options = HtmlParseOptions(
+            pageUrl = "$Repo/issues/9",
+            references = mapOf("acme/widget#7" to GithubReferenceSnapshot("Title", GithubReferenceState.PR_OPEN)),
+        )
+        val urls = listOf("$Repo/pull/7/files", "$Repo/pull/7#discussion_r3", "$Repo/pull/7?diff=split",
+            "$Repo/issues/7", "$Repo/discussions/7", "https://redirect.github.com/acme/widget/pull/7")
+        val source = urls.joinToString("\n") { "- [ ] $it" } +
+            "\n- [ ] [review]($Repo/pull/7)\n- [ ] `GH-7`\n- [ ] \\#7\n- [ ] PR-7\n- [ ] !7"
+        val document = MarkdownParser.parse(source, options)
+        assertEquals(urls + "$Repo/pull/7", document.hrefs())
+        assertEquals("review", document.links().last().textContent())
+        assertTrue(document.links().none { it.semantic.listReference != null })
+        assertTrue("Title" !in document.plainText)
+    }
+
+    @Test
+    fun onlyCleanSameRepositoryLabelUrlsBecomeBadges() {
+        val label = "$Repo/labels/good%20first%20issue"
+        val other = "$Origin/other/widget/labels/bug"
+        val dotted = "$Repo/labels/v1%2E0"
+        val document = MarkdownParser.parse(
+            "$label $other $dotted [read more]($label)",
+            HtmlParseOptions(pageUrl = "$Repo/pull/8"),
+        )
+        assertEquals(listOf(label, other, dotted, label), document.hrefs())
+        assertEquals(listOf("good first issue", other, dotted, "read more"), document.links().map { it.textContent() })
+        assertEquals("good first issue", document.links().single { it.hasClass("issue-label") }.textContent())
+    }
+
+    @Test
     fun taskExpansionLeavesOtherTextLinksAndMissingSnapshotsAlone() {
         val options = HtmlParseOptions(
             pageUrl = "$Repo/pull/1",
-            taskIssues = mapOf("acme/widget#42" to GithubTaskIssue("Tracked title", closed = true)),
+            references = mapOf("acme/widget#42" to GithubReferenceSnapshot("Tracked title", GithubReferenceState.ISSUE_CLOSED)),
         )
         val source = """
             See #42
@@ -174,10 +249,10 @@ class GithubReferencesTest {
         """.trimIndent()
         val document = MarkdownParser.parse(source, options)
         assertTrue(document.elements("input").all { it.semantic.task?.checked == false })
-        assertTrue(document.links().all { it.semantic.taskIssue == null })
+        assertTrue(document.links().all { it.semantic.listReference == null })
         assertTrue("Tracked title" !in document.plainText)
         assertTrue("custom" in document.plainText)
-        for (context in listOf(options.copy(readme = true), options.copy(taskIssues = emptyMap()))) {
+        for (context in listOf(options.copy(readme = true), options.copy(references = emptyMap()))) {
             assertEquals("#42", MarkdownParser.parse("- [ ] #42", context).plainText)
         }
         assertTrue("Tracked title" !in MarkdownParser.parse("- [ ] #42", options, MarkdownFlavor.COMMONMARK).plainText)

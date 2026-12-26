@@ -307,7 +307,7 @@ internal fun NativeHtmlText(
                 val align =
                     when (item.kind) {
                         InlineObjectKind.ICON -> PlaceholderVerticalAlign.TextTop
-                        InlineObjectKind.ISSUE,
+                        InlineObjectKind.REFERENCE,
                         InlineObjectKind.COLOR,
                         InlineObjectKind.TASK -> PlaceholderVerticalAlign.TextCenter
                         else ->
@@ -367,9 +367,9 @@ internal fun NativeHtmlText(
                             )
                             InlineObjectKind.TASK ->
                                 NativeHtmlTask(item.element, current, inlineModifier.padding(end = 4.dp))
-                            InlineObjectKind.ISSUE ->
-                                NativeTaskIssueIcon(
-                                    checkNotNull(item.element.semantic.taskIssue).closed,
+                            InlineObjectKind.REFERENCE ->
+                                NativeReferenceIcon(
+                                    checkNotNull(item.element.semantic.listReference).state,
                                     current.style.palette,
                                     inlineModifier.padding(end = 4.dp),
                                 )
@@ -681,7 +681,7 @@ private class NativeInlineBuilder(
             val href = element.attr("href")
             if (element.tag == "a" && href != null) {
                 val firstObject = objects.size
-                if (element.semantic.taskIssue != null) appendObject(element, InlineObjectKind.ISSUE, state)
+                if (element.semantic.listReference != null) appendObject(element, InlineObjectKind.REFERENCE, state)
                 if (kind != null) appendObject(element, kind, state)
                 else if (element.semantic.kind == HtmlSemanticKind.FOOTNOTE_REFERENCE) {
                     appendCharacter('[', collapsible = false)
@@ -717,6 +717,8 @@ private class NativeInlineBuilder(
         }
         if (text.length > start) {
             when {
+                element.tag == "a" && element.hasClass("issue-label") ->
+                    pills += InlinePillRange(start, text.length, InlinePillKind.LABEL)
                 !context.inCode && (element.tag == "code" || element.tag == "tt") ->
                     pills += InlinePillRange(start, text.length, InlinePillKind.CODE)
                 element.tag == "kbd" &&
@@ -741,9 +743,8 @@ private class NativeInlineBuilder(
                 InlineObjectKind.IMAGE -> element.attr("alt")
                 InlineObjectKind.TASK ->
                     if (element.semantic.task?.checked == true) "[x]" else "[ ]"
-                InlineObjectKind.ISSUE ->
-                    if (element.semantic.taskIssue?.closed == true) context.style.strings.issueClosed
-                    else context.style.strings.issueOpen
+                InlineObjectKind.REFERENCE ->
+                    context.style.strings.referenceStates[checkNotNull(element.semantic.listReference).state]
                 else -> element.attr("aria-label")
             }?.takeIf(String::isNotEmpty) ?: "\uFFFC"
         placeholderIds += id
@@ -867,6 +868,8 @@ private class NativeInlineBuilder(
                 "a" ->
                     when {
                         element.attr("href") == null -> SpanStyle()
+                        element.hasClass("issue-label") ->
+                            SpanStyle(color = styles.palette.textPrimary, fontWeight = FontWeight.SemiBold)
                         element.attr("data-footnote-backref") != null ->
                             SpanStyle(color = styles.palette.link, fontFamily = context.cssTypography.codeFont)
                         element.hasClass("user-mention") || element.hasClass("team-mention") ||
@@ -879,7 +882,7 @@ private class NativeInlineBuilder(
             own.merge(
                 styles.inlineStyleForClasses(element.classes(), inherited.ancestors),
             )
-        if (element.tag == "a" && element.semantic.taskIssue != null) {
+        if (element.tag == "a" && element.semantic.listReference != null) {
             own = own.copy(color = styles.palette.link, fontWeight = FontWeight.SemiBold)
         }
         element.cssProperty("color")?.let { raw ->
@@ -988,7 +991,7 @@ private fun inlineObjectSize(
 ): Pair<Dp, Dp> =
     with(density) {
         val fontSize = (item.style.fontSize.takeIf { it.isSp } ?: context.textStyle.fontSize).toDp()
-        if (item.kind == InlineObjectKind.COLOR || item.kind == InlineObjectKind.ISSUE) {
+        if (item.kind == InlineObjectKind.COLOR || item.kind == InlineObjectKind.REFERENCE) {
             return@with (fontSize + 4.dp) to fontSize
         }
         if (item.kind == InlineObjectKind.TASK) {
@@ -1064,7 +1067,11 @@ private fun Modifier.drawInlineCodePills(
         val background =
             if (pill.kind == InlinePillKind.KBD) style.palette.kbdBackground
             else style.palette.inlineCodeBackground
-        val radius = if (pill.kind == InlinePillKind.KBD) kbdRadiusPx else codeRadiusPx
+        val radius = when (pill.kind) {
+            InlinePillKind.CODE -> codeRadiusPx
+            InlinePillKind.KBD -> kbdRadiusPx
+            InlinePillKind.LABEL -> measured.getLineBottom(firstLine) - measured.getLineTop(firstLine)
+        }
         for (line in firstLine..lastLine) {
             val lineStart = if (line == firstLine) start else measured.getLineStart(line)
             val lineEnd =
@@ -1104,6 +1111,7 @@ private fun Modifier.drawInlineCodePills(
 private enum class InlinePillKind {
     CODE,
     KBD,
+    LABEL,
 }
 
 private data class InlinePillRange(val start: Int, val end: Int, val kind: InlinePillKind)
@@ -1149,7 +1157,7 @@ private enum class InlineObjectKind {
     KEY,
     MATH,
     TASK,
-    ISSUE,
+    REFERENCE,
     ICON,
     MEDIA,
 }

@@ -138,11 +138,19 @@ class DemoPageTest {
         assertEquals(1, commits.map { it.attr("href") }.distinct().size)
         assertTrue(destinations.any { it?.endsWith("?plain=1#L5") == true })
         assertEquals(1, destinations.count { it == "https://github.com/YumeYuka" })
-        assertEquals(listOf(true, false, false), nodes.mapNotNull { it.semantic.task?.checked })
-        val tracked = links.filter { it.semantic.taskIssue != null }
-        assertEquals(listOf("$repo/issues/739", "$repo/issues/740"), tracked.map { it.attr("href") })
-        assertEquals(listOf("Convert text into issues #739", "Keep issue state and checkboxes in sync #740"),
-            tracked.map { it.textContent() })
+        val tasks = nodes.mapNotNull { it.semantic.task }
+        assertEquals(listOf(true, false, false, false, false, true, true), tasks.map { it.checked })
+        val tracked = links.filter { it.semantic.listReference != null }
+        assertEquals(
+            listOf("$repo/issues/739", "$repo/issues/740", "$repo/pull/741", "$repo/pull/742", "$repo/pull/743",
+                "https://github.com/octo-org/tools/pull/44", "$repo/discussions/745", "$repo/discussions/746", "$repo/discussions/747"),
+            tracked.map { it.attr("href") },
+        )
+        assertTrue("Convert text into issues #739" in document.plainText)
+        assertTrue("Ship the new checklist #743" in document.plainText)
+        assertTrue("How do I export a list? #746" in document.plainText)
+        assertTrue(nodes.any { it.hasClass("language-suggestion") && "tasks.filter" in it.textContent() })
+        assertTrue(nodes.any { it.hasClass("language-diff") && "-return tasks" in it.textContent() })
         assertTrue("Add delight to the experience when all tasks are complete" in document.plainText)
         assertFalse(":tada:" in document.plainText)
         assertTrue("(Optional) Ask for a second review" in document.plainText)

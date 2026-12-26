@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import moe.yumeyuka.markdown.core.GithubReferenceState
 
 object MarkdownDefaults {
     val slots = NativeHtmlSlots()
@@ -28,8 +29,18 @@ object MarkdownDefaults {
         copiedCode = "Copied",
         wrapCode = "Wrap lines",
         unwrapCode = "Unwrap lines",
-        issueOpen = "Open issue",
-        issueClosed = "Closed issue",
+        referenceStates = mapOf(
+            GithubReferenceState.ISSUE_OPEN to "Open issue",
+            GithubReferenceState.ISSUE_CLOSED to "Closed issue",
+            GithubReferenceState.ISSUE_NOT_PLANNED to "Issue closed as not planned",
+            GithubReferenceState.PR_DRAFT to "Draft pull request",
+            GithubReferenceState.PR_OPEN to "Open pull request",
+            GithubReferenceState.PR_MERGED to "Merged pull request",
+            GithubReferenceState.PR_CLOSED to "Pull request closed without merging",
+            GithubReferenceState.DISCUSSION_OPEN to "Open discussion",
+            GithubReferenceState.DISCUSSION_ANSWERED to "Answered discussion",
+            GithubReferenceState.DISCUSSION_CLOSED to "Closed discussion",
+        ),
     )
 
     @Composable

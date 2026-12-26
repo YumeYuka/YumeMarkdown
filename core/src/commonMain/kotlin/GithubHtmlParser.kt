@@ -77,8 +77,8 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
     private var taskCount = 0
     private var hasRemoteImages = false
     private var remainingNodes = options.maxNodes
-    private val taskIssues =
-        if (gfm && options.taskIssues.isNotEmpty() && isGithubConversation(options)) options.taskIssues else emptyMap()
+    private val listReferences =
+        if (gfm && options.references.isNotEmpty() && isGithubConversation(options)) options.references else emptyMap()
     private var remainingTitleBytes = options.maxHtmlBytes
 
     fun parse(html: String): Document {
@@ -337,13 +337,13 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
             options.features.math && parent.normalName() in ProseTags &&
                 parent !in specialSources &&
                 ancestorStack.size + 2 <= options.maxDepth
-        val issue = resolveTaskIssue(parent)
+        val reference = resolveListReference(parent)
         val result = mutableListOf<HtmlNode>()
         parent.childNodes().forEachIndexed { i, node ->
             val key = "$prefix$i"
             when (node) {
                 is Element -> result += convertElement(
-                    node, key, issue?.takeIf { node.normalName() == "a" || node.normalName() == "input" },
+                    node, key, reference?.takeIf { node.normalName() == "a" || node.normalName() == "input" },
                 )
                 is TextNode -> {
                     val text = node.getWholeText()
@@ -385,20 +385,20 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
             result += HtmlText(if (start == 0) key else "$key.$start", text.substring(start))
     }
 
-    private fun resolveTaskIssue(parent: Element): GithubTaskIssue? {
-        if (taskIssues.isEmpty() || remainingNodes < 2 || ancestorStack.size + 3 > options.maxDepth) return null
-        val issue = githubTaskIssue(parent, taskIssues) ?: return null
+    private fun resolveListReference(parent: Element): GithubReferenceSnapshot? {
+        if (listReferences.isEmpty() || remainingNodes < 2 || ancestorStack.size + 3 > options.maxDepth) return null
+        val reference = githubListReference(parent, listReferences) ?: return null
         // Limit repeated expansion of short references, allowing up to three UTF-8 bytes per code unit.
-        if (issue.title.length > remainingTitleBytes / 3) return null
-        remainingTitleBytes -= issue.title.length * 3
+        if (reference.title.length > remainingTitleBytes / 3) return null
+        remainingTitleBytes -= reference.title.length * 3
         remainingNodes -= 2
-        return issue
+        return reference
     }
 
     private fun convertElement(
         element: Element,
         key: String,
-        issue: GithubTaskIssue? = null,
+        reference: GithubReferenceSnapshot? = null,
     ): HtmlElement {
         val tag = canonicalTag(element)
         val rawId = element.attr("id").ifBlank { null }
@@ -419,15 +419,15 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
         // 任务编号在进入子节点前生成，严格保持官方 querySelectorAll 的前序 DOM 次序。
         val task =
             if (isTask(element)) {
-                if (issue != null) {
-                    if (issue.closed) element.attr("checked", "") else element.removeAttr("checked")
+                if (reference != null) {
+                    if (reference.state.closed) element.attr("checked", "") else element.removeAttr("checked")
                 }
                 HtmlTask(taskCount++, element.hasAttr("checked"), element.hasAttr("disabled"))
             } else null
         ancestorStack.add(key)
         val children =
             try {
-                if (issue != null && tag == "a") githubTaskIssueLabel(element, key, issue)
+                if (reference != null && tag == "a") githubReferenceLabel(element, key, reference)
                 else convertChildren(element, "$key.")
             } finally {
                 ancestorStack.removeAt(ancestorStack.lastIndex)
@@ -492,7 +492,7 @@ private class ParseSession(private val options: HtmlParseOptions, private val gf
                         alert = alert,
                         media = media,
                         anchorNames = names,
-                        taskIssue = issue,
+                        listReference = reference,
                     ),
             )
             .also { nodes[element] = it }
