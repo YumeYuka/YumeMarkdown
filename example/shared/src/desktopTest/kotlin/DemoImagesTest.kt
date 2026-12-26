@@ -22,11 +22,11 @@ import org.jetbrains.skia.Bitmap
 class DemoImagesTest {
     @Test
     fun linkedAndStandaloneImagesUseAvailableWidthAndKeepTheirAspectRatio() {
-        val image = "![Calendar](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/profile.png)"
+        val image = "![Wave](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/hokusai/wave.jpg)"
         for (source in listOf(image, "[$image](#top)")) {
-            // The 672 × 844 image should fit into 240 × 301, not stay at the 16 dp loading width.
-            assertRendered(source, 240, 340) { bitmap ->
-                bitmap.getColor(230, 288) == 0xff0d1117.toInt() && bitmap.getColor(230, 330) == 0
+            // A 3:2 print should fit into 240 × 160, not stay at the 16 dp loading width.
+            assertRendered(source, 240, 200) { bitmap ->
+                bitmap.getColor(230, 150) ushr 24 == 255 && bitmap.getColor(230, 180) == 0
             }
         }
     }

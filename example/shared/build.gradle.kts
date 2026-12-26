@@ -41,10 +41,10 @@ kotlin {
     }
 }
 
-// Bundle the same screenshots used by the README without duplicating the files in source control.
+// Keep the example's repository-relative image paths usable offline.
 val demoImages = tasks.register<Sync>("prepareDemoImages") {
-    from(rootProject.file("assets")) {
-        include("light.png", "dark.png", "profile.png")
+    from(rootProject.file("assets/hokusai")) {
+        include("*.jpg")
         into("drawable")
     }
     into(layout.buildDirectory.dir("demoImages"))

@@ -137,11 +137,11 @@ The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Com
 **Overview** indexes examples based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github). Inspect the read-only checklist, follow a footnote or expand the code block.
 
 - **Syntax** covers six heading levels, styling, quotes, line breaks, nested lists, tables, five alerts, anchors, footnotes, emoji shortcodes, comments and escapes.
-- **Images** shows relative paths, linked images and a `<picture>` that changes with the theme. Only the three bundled README images load; other images show alt text.
+- **Images** shows relative paths, linked images and a `<picture>` that switches between **Red Fuji** and **Storm below Mount Fuji**. All five prints work offline. Unbundled images show alt text.
 - **Discussion** and **References** cover tasks, colors, mentions, issues, PRs, discussions, review suggestions, commits and permalinks. **References** uses offline snapshots. Try checking the third task. The demo cannot apply review suggestions, close issues or merge PRs.
 - **Code** and **Languages** cover indentation, fences, nested code blocks and every built-in highlighting language.
 - **Math** and **Diagrams** show inline and display math, matrices, cases, Mermaid flowcharts and sequences. GeoJSON, TopoJSON and ASCII STL display as source only.
-- **Profile**, **SVG**, **HTML** and **Long read** show a local [contribution calendar](../example/shared/src/commonMain/kotlin/ProfileArt.kt), an animated radar scan, raw HTML and navigation through a long document.
+- **Profile**, **SVG**, **HTML** and **Long read** show a local [contribution calendar](../example/shared/src/commonMain/kotlin/ProfileArt.kt), an animated sailboat at moonrise, raw HTML and navigation through a long document.
 
 Controls:
 
@@ -183,3 +183,4 @@ YumeMarkdown is licensed under [BSD-3-Clause-Clear](../LICENSE), which grants no
 
 - [gemoji data](../core/src/commonMain/kotlin/GithubEmojiAliases.kt): [MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
 - JetBrains Mono font: [SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
+- Katsushika Hokusai, *Thirty-six Views of Mount Fuji*, c. 1830–32. The Metropolitan Museum of Art, [Open Access (CC0)](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access): [Red Fuji](https://www.metmuseum.org/art/collection/search/57007), [Storm below Mount Fuji](https://www.metmuseum.org/art/collection/search/56229), [The Great Wave](https://www.metmuseum.org/art/collection/search/45434), [Ejiri](https://www.metmuseum.org/art/collection/search/56988), [Kajikazawa](https://www.metmuseum.org/art/collection/search/56727).

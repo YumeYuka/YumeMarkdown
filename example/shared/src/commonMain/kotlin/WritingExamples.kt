@@ -8,35 +8,37 @@
 package moe.yumeyuka.markdown.sample
 
 internal fun imagesSource() = """
-    # Images in a README
+    # Five views of Mount Fuji
 
-    Switch light and dark mode. The picture below selects a different screenshot; the profile image farther down stays the same. All three PNGs are bundled with this demo.
+    Switch themes to see Katsushika Hokusai's **Red Fuji** give way to **Storm below Mount Fuji**.
 
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../assets/dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="../assets/light.png">
-      <img alt="A GitHub alert, table and Kotlin block" src="../assets/light.png" width="420">
+      <source media="(prefers-color-scheme: dark)" srcset="../assets/hokusai/storm.jpg">
+      <source media="(prefers-color-scheme: light)" srcset="../assets/hokusai/red_fuji.jpg">
+      <img alt="Mount Fuji rising above the clouds" src="../assets/hokusai/red_fuji.jpg" width="720">
     </picture>
 
-    ## Relative paths
+    ## The Great Wave · Relative path
 
-    This page is in `docs/`. Follow a [sibling file](./guide.md), go up to the [README](../README.md), or start at the [repository root](/LICENSE).
+    ![Three boats beneath a breaking wave, with a tiny Mount Fuji in the distance](../assets/hokusai/wave.jpg "Under the Wave off Kanagawa")
 
-    ![Contribution calendar and weekly activity](../assets/profile.png "Profile activity")
+    From `docs/`, open a [sibling file](./guide.md), go up to the [README](../README.md), or start at the [repository root](/LICENSE).
 
-    ## Linked image
+    ## Ejiri · Linked image
 
-    Select this reference-style image to [return to the top](#images-in-a-readme). The leading slash starts at the repository root.
+    Select the print to return to the top. The reference path starts at the repository root.
 
-    [![Light theme][preview]](#images-in-a-readme)
+    [![A gust carries sheets of paper above travelers on a winding path][ejiri]](#five-views-of-mount-fuji)
 
-    [preview]: /assets/light.png "Back to the picture"
+    [ejiri]: /assets/hokusai/ejiri.jpg "Ejiri in Suruga Province"
 
-    ## Absolute URL
+    ## Kajikazawa · Absolute URL
 
-    ![Dark theme](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/dark.png)
+    ![A fisherman casting lines from a rocky ledge](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/hokusai/kajikazawa.jpg)
 
-    Edit a path to try the alt text. The demo never fetches an unbundled image.
+    *Thirty-six Views of Mount Fuji*, c. 1830–32 · The Metropolitan Museum of Art, Open Access.
+
+    All five prints are bundled. Edit a path to see the alt text instead.
 """.trimIndent()
 
 private const val revision = "bc6c0e4b38cea529fb89944d4143c9fabfe40dfb"

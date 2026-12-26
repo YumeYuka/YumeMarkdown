@@ -108,7 +108,7 @@ private fun overviewSource() = """
     | **References** | Compare PR, issue and discussion states |
     | **Code** and **Languages** | Copy a block or change its language |
     | **Math** and **Diagrams** | Edit a formula or a Mermaid chart |
-    | **Profile** and **SVG** | Explore a contribution calendar and animated graphics |
+    | **Profile** and **SVG** | Explore a contribution calendar and animate a boat below Mount Fuji |
     | **HTML** and **Long read** | Expand a section or follow a table of contents |
 
     <details open>
@@ -459,37 +459,69 @@ private fun diagramsSource() = """
 """.trimIndent()
 
 private fun svgSource() = """
-    # Harbor scan
+    # Moonrise over Mount Fuji
 
-    The survey boat sweeps the basin before it docks. This schematic shows the sweep and three fixed returns; it is not a live feed.
-
-    <svg xmlns="http://www.w3.org/2000/svg" width="352" height="184" viewBox="0 0 352 184" aria-label="Radar sweep across three harbor markers">
-      <rect width="352" height="184" rx="16" fill="#101d2b"/>
-      <path d="M32 46V26H52 M300 26H320V46 M32 138V158H52 M300 158H320V138" fill="none" stroke="#365266" stroke-width="2"/>
-      <g fill="none" stroke="#365266">
-        <circle cx="176" cy="92" r="22"/>
-        <circle cx="176" cy="92" r="44"/>
-        <circle cx="176" cy="92" r="66"/>
-        <path d="M110 92H242 M176 26V158" stroke-dasharray="3 4"/>
+    <svg xmlns="http://www.w3.org/2000/svg" width="800" height="460" viewBox="0 0 800 460" role="img" aria-label="A lantern-lit sailboat crossing the lake below Mount Fuji at moonrise">
+      <defs>
+        <linearGradient id="sky" x2="0%" y2="100%">
+          <stop stop-color="#142449"/><stop offset=".47" stop-color="#526491"/>
+          <stop offset=".78" stop-color="#ed9181"/><stop offset="1" stop-color="#ffdc9b"/>
+        </linearGradient>
+        <linearGradient id="lake" x2="0%" y2="100%">
+          <stop stop-color="#fcb78e"/><stop offset=".24" stop-color="#9b8998"/>
+          <stop offset=".6" stop-color="#38678a"/><stop offset="1" stop-color="#102e50"/>
+        </linearGradient>
+        <radialGradient id="glow">
+          <stop stop-color="#ffd69d" stop-opacity=".8"/><stop offset="1" stop-color="#ff9676" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="800" height="280" fill="url(#sky)"/>
+      <path fill="#fff6d2" d="M192 41h2v2h-2zM353 67h2v2h-2zM495 33h2v2h-2zM730 78h2v2h-2zM421 90h2v2h-2zM663 44h2v2h-2zM255 74l1-5 1 5 5 1-5 1-1 5-1-5-5-1z"/>
+      <circle cx="599" cy="113" r="138" fill="url(#glow)"/>
+      <circle cx="599" cy="113" r="54" fill="#fff1bf"/>
+      <g fill="#ffd5b0" opacity=".62">
+        <animateTransform attributeName="transform" type="translate" values="-14 0;14 0;-14 0" dur="24s" repeatCount="indefinite"/>
+        <path d="M434 134h78q11-10 24-5 16-16 37 1l88 4-105 3zM539 146l72-3q28-11 49-2l94 5zM41 164l111-5q16-12 31-5l62 10z"/>
       </g>
-      <g transform="rotate(0 176 92)">
-        <animateTransform attributeName="transform" type="rotate" values="0 176 92;360 176 92" dur="6s" repeatCount="indefinite"/>
-        <path d="M176 92L143 35A66 66 0 0 1 176 26Z" fill="#47d9b0" fill-opacity="0.24"/>
-        <path d="M176 92V26" stroke="#47d9b0" stroke-width="2" stroke-linecap="round"/>
+      <path fill="#414d79" d="M0 245Q169 222 259 136l21-23 12 2 9-4 15 4 13-1Q414 207 619 256H0Z"/>
+      <path fill="#b67583" d="M311 115l18-1Q414 207 619 256H507l-77-28 24 3-52-32 14 3-48-39 6 13-26-28 6 19z"/>
+      <path fill="#ffdfc1" d="M213 175l46-39 21-23 12 2 9-4 15 4 13-1 30 30 31 24-33-17 6 11-33-26 6 17-22-23 3 11-14-14-16 24 3-16-34 32 13-22-30 24 10-15z"/>
+      <path fill="#8a95b8" d="M213 175l46-39 21-23 12 2 9-4-10 13-20 15 7-10-10 8zM295 123l-6 12-33 32 16-23z"/>
+      <path fill="#e7a193" opacity=".64" d="M0 211l174-6 50 5 103 4-198 3zM308 194l97-3 120 4-92 3z"/>
+      <path fill="#56557b" d="M0 198l47 8 51 24 34-3 78 16 67-7 68 12 66-6 59 10 94-22 25 3 78-22 46 2 87-29v87H0Z"/>
+      <path fill="#283e62" d="M0 212q75 8 137 37l62 2 45 9 47 3H0ZM800 205l-83 26-34-2-73 23-114 13h304z"/>
+      <path fill="#112d49" d="M453 126q12-1 18 6 4-11 19-13-12 5-18 19-8-9-19-12M499 103q8 0 12 4 5-7 13-7l-13 12zM429 105q8 1 12 5 4-7 13-8l-13 12z"/>
+      <path fill="url(#lake)" d="M0 263H800V460H0Z"/>
+      <path fill="#37587c" opacity=".55" d="M29 266h502l-88 12 39 3-135 21 50 3-76 20-20 21-29-22-53-11 35-3-105-24 48-3z"/>
+      <path fill="#ffe2aa" d="M524 268h153l-83 3zM555 278h109l-48 4zM502 290l144-4 48 4-96 2zM529 302l105-5 37 4-83 5zM551 315h119l-75 5zM515 326l124-4 59 5-85 3zM550 340l95-5 30 3-97 6zM522 357l148-6-25 5zM558 372l99-4-47 8zM540 395l111-7-18 6zM587 418l57-7-7 5z">
+        <animate attributeName="opacity" values=".9;.48;.9" dur="5s" repeatCount="indefinite"/>
+      </path>
+      <path fill="none" stroke="#ffceb0" stroke-width="2" opacity=".65" d="M59 275h290m20 0h48m-323 22h74m28 0h70m69-9h131m234-7h82M37 319h144m91-8h83m-61 25h112m219-17h139m-95 44h77M90 374h185m37 25h104"/>
+      <path fill="#132e48" d="M800 268H631l41-5 17-12 15 4 22-12 26 6 48-21Z"/>
+      <path fill="#132e48" d="M693 248h37l-4 4h-3v11h-3v-11h-18v11h-3v-11h-3zM690 239q21 5 42 0l-3 5h-6v5h-3v-5h-18v5h-3v-5h-6z"/>
+      <path fill="#14304b" opacity=".7" d="M370 360l209-1-43 9-115-2zM442 377l80-5 13 6-56 1zM467 388l52-4-12 8zM486 403h25l-4 6z"/>
+      <g>
+        <animateTransform attributeName="transform" type="rotate" values="-2 473 351;2 473 351;-2 473 351" dur="6s" repeatCount="indefinite"/>
+        <path d="M486 346V184M387 341l98-147 77 143" stroke="#192d47" stroke-width="3" fill="none"/>
+        <path fill="#ee674b" d="M486 186q-14-7-39 2l11 3-8 5 36-3z"/>
+        <path fill="#ffdfac" d="M479 202q-70 52-67 120l67-11Z"/>
+        <path fill="#f6a56e" d="M479 202q-32 61-25 113l25-4ZM493 220q52 50 55 102l-55-10Z"/>
+        <path d="M477 225l-24 7m25 12-41 11m41 9-52 12m52 10-61 13m77-51 21 4m-21 18 35 7m-35 13 46 9" stroke="#ac5d50" stroke-width="2" fill="none"/>
+        <path fill="#122942" d="M368 332q97 20 212-3l-36 26H402zM421 341l11-14h33l15 14z"/>
+        <path d="M385 341q77 15 176-2" stroke="#da805d" fill="none" stroke-width="3"/>
+        <circle cx="405" cy="327" r="23" fill="url(#glow)">
+          <animate attributeName="r" values="23;32;23" dur="3s" repeatCount="indefinite"/>
+        </circle>
+        <rect x="401" y="321" width="8" height="12" rx="3" fill="#fff3b5"/>
       </g>
-      <circle cx="176" cy="92" r="3" fill="#47d9b0"/>
-      <g fill="#ffce78">
-        <circle cx="153" cy="57" r="4"/>
-        <circle cx="223" cy="75" r="4"/>
-        <circle cx="192" cy="130" r="4"/>
+      <path d="M323 355h112m84 0h104m-273 11h48m109 11h72m-287 43h81m233 8h76" fill="none" stroke="#ffc497" stroke-width="3"/>
+      <g fill="#0c2138">
+        <path d="M0 460V393l40-9Q90 325 59 214L0 158V92l47 64-8-86 12 3 18 101q31-17 46-64l8-1q-7 42-42 82l14 52 67-43 46-6-3 10-43 6-64 48q10 73-30 133l59 9 42 26 71 11 38 23Z"/>
+        <path d="M0 44q29-22 64 1 23-4 28 12 33-3 49 17l-52 3 9 6-80-4 10 6H0ZM65 118q19-21 40-19 14-20 49-6 28-6 49 11l-22 3 36 9-62 4 8 6zM113 197q13-17 45-15 18-21 43-13 20-1 29 11 21-3 44 16l-51-1 16 8-75 1zM0 271q21-16 49-9l-10 5 20 4-59 9zM800 391l-52 11-21 18-54 15-41 25h168z"/>
       </g>
-      <circle cx="153" cy="57" r="5" fill="none" stroke="#ffce78">
-        <animate attributeName="r" values="5;12;5" dur="3s" repeatCount="indefinite"/>
-        <animate attributeName="stroke-opacity" values="0.8;0.1;0.8" dur="3s" repeatCount="indefinite"/>
-      </circle>
     </svg>
 
-    **Reading the scan:** the center marks the boat, the rings show relative distance, and the amber dots mark fixed returns. The drawing is self-contained and uses declarative animation instead of scripts.
+    **Try it:** change `dur="6s"` to `dur="2s"` to make the boat rock faster. The clouds, moonlight and lantern each have their own rhythm.
 """.trimIndent()
 
 private fun htmlSource() = """

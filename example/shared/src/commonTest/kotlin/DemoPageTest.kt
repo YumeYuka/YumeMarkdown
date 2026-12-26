@@ -101,16 +101,16 @@ class DemoPageTest {
     fun imagesResolveAgainstTheReadmeAndKeepThemeCandidatesAndAnchor() {
         val document = DemoPage.Images.parse()
         val nodes = document.elements()
-        val root = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/"
+        val root = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/hokusai/"
         val picture = nodes.single { it.tag == "picture" }.children.elements()
         assertEquals(
-            mapOf("(prefers-color-scheme: dark)" to "${root}dark.png", "(prefers-color-scheme: light)" to "${root}light.png"),
+            mapOf("(prefers-color-scheme: dark)" to "${root}storm.jpg", "(prefers-color-scheme: light)" to "${root}red_fuji.jpg"),
             picture.filter { it.tag == "source" }.associate {
                 assertNotNull(it.attr("media")) to assertNotNull(it.semantic.media).candidates.single().url
             },
         )
         val images = nodes.filter { it.tag == "img" }
-        assertEquals(listOf("light", "profile", "light", "dark").map { "$root$it.png" }, images.map { it.attr("src") })
+        assertEquals(listOf("red_fuji", "wave", "ejiri", "kajikazawa").map { "$root$it.jpg" }, images.map { it.attr("src") })
         assertTrue(images.all { !it.attr("alt").isNullOrBlank() })
         val links = nodes.filter { it.tag == "a" }
         assertEquals(
@@ -304,7 +304,7 @@ class DemoPageTest {
     fun svgPreservesNativeMotionAndHasALabelFallback() {
         val page = DemoPage.Svg
         val svg = page.parse().elements().single { it.role == NodeRole.Inline.SVG }
-        val label = "Radar sweep across three harbor markers"
+        val label = "A lantern-lit sailboat crossing the lake below Mount Fuji at moonrise"
         assertEquals(label, svg.attr("aria-label"))
         assertTrue(svg.children.elements().any { it.tag == "animateTransform" && it.attr("type") == "rotate" })
         assertTrue(svg.children.elements().any { it.tag == "animate" && it.attr("attributeName") == "r" })

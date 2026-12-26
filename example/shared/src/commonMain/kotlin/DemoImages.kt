@@ -14,17 +14,21 @@ import androidx.compose.ui.layout.ContentScale
 import moe.yumeyuka.markdown.compose.NativeHtmlSlots
 import moe.yumeyuka.markdown.compose.NativeInlineSvg
 import moe.yumeyuka.markdown.sample.resources.Res
-import moe.yumeyuka.markdown.sample.resources.dark
-import moe.yumeyuka.markdown.sample.resources.light
-import moe.yumeyuka.markdown.sample.resources.profile
+import moe.yumeyuka.markdown.sample.resources.ejiri
+import moe.yumeyuka.markdown.sample.resources.kajikazawa
+import moe.yumeyuka.markdown.sample.resources.red_fuji
+import moe.yumeyuka.markdown.sample.resources.storm
+import moe.yumeyuka.markdown.sample.resources.wave
 import org.jetbrains.compose.resources.imageResource
 
-private const val assets = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/"
+private const val assets = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/hokusai/"
 
 internal fun bundledImage(url: String) = when (url) {
-    "${assets}dark.png" -> Res.drawable.dark
-    "${assets}light.png" -> Res.drawable.light
-    "${assets}profile.png" -> Res.drawable.profile
+    "${assets}red_fuji.jpg" -> Res.drawable.red_fuji
+    "${assets}storm.jpg" -> Res.drawable.storm
+    "${assets}wave.jpg" -> Res.drawable.wave
+    "${assets}ejiri.jpg" -> Res.drawable.ejiri
+    "${assets}kajikazawa.jpg" -> Res.drawable.kajikazawa
     else -> null
 }
 
