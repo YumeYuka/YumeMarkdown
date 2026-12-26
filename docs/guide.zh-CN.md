@@ -173,7 +173,9 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 ./gradlew :compose:desktopTest :compose:testAndroidHostTest
 ```
 
-[验证工作流](../.github/workflows/verify.yml)还会运行演示用例、构建示例应用并检查 Maven 本地发布。运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug`、`yumemarkdown-web` 和 `yumemarkdown-desktop-linux`。独立的[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上已验证通过的同一提交上传至 Maven Central 待审核区。
+[验证工作流](../.github/workflows/verify.yml)在 Ubuntu 上运行演示用例，构建 Android、Web 和桌面示例，并检查 Maven 本地发布，包括 iOS 真机和模拟器的库产物。运行页面的 **Artifacts** 中提供 `yumemarkdown-android-debug`、`yumemarkdown-web` 和 `yumemarkdown-desktop-linux`。
+
+如需运行 iPhone 模拟器测试、链接真机框架并启动示例，请在 **Run workflow** 中勾选 **Run iPhone simulator tests and build the iOS demo on macOS**。此项不阻塞发布。[发布工作流](../.github/workflows/release.yml)只允许将 `main` 上推送验证通过的同一提交从 Ubuntu 上传至 Maven Central 待审核区。
 
 首次发布 [Web 示例](https://yumeyuka.github.io/YumeMarkdown/)时，在 YumeMarkdown 仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。启用 Pages 后，推送到 `main` 或在 `main` 上手动运行 **YumeMarkdown** 工作流，浏览器测试通过后就会部署 Web 生产包。拉取请求只测试和构建示例，不部署。
 

@@ -42,7 +42,7 @@ jobs:
           echo "Verified by $verified_run"
   stage:
     needs: validate
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:

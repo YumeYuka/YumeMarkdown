@@ -173,7 +173,9 @@ For rendering reports, include the smallest Markdown or HTML input that reproduc
 ./gradlew :compose:desktopTest :compose:testAndroidHostTest
 ```
 
-The [verification workflow](../.github/workflows/verify.yml) also runs the playground tests, builds the demo apps, and checks local Maven publication. Download `yumemarkdown-android-debug`, `yumemarkdown-web`, or `yumemarkdown-desktop-linux` under **Artifacts**. The [release workflow](../.github/workflows/release.yml) stages a version for review only after the same commit has passed verification on `main`.
+The [verification workflow](../.github/workflows/verify.yml) runs the playground tests, builds the Android, web and desktop demos, and checks local Maven publication on Ubuntu, including iOS device and simulator libraries. Download `yumemarkdown-android-debug`, `yumemarkdown-web`, or `yumemarkdown-desktop-linux` under **Artifacts**.
+
+To run the iPhone simulator tests, link the device framework and launch the demo, select **Run workflow** and enable **Run iPhone simulator tests and build the iOS demo on macOS**. This optional check does not block the [release workflow](../.github/workflows/release.yml), which stages a version on Ubuntu only after the same commit has passed push verification on `main`.
 
 To publish the [web demo](https://yumeyuka.github.io/YumeMarkdown/), select **GitHub Actions** under **Settings → Pages → Build and deployment → Source** in YumeMarkdown. Once Pages is enabled, pushes to `main` and manual runs of **YumeMarkdown** on `main` deploy the web build after the browser tests pass. Pull requests only build and test the demo.
 
