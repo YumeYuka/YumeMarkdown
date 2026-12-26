@@ -48,22 +48,67 @@ internal fun profileSource(): String {
     val peakDate = "${months[peakMonth].lowercase().replaceFirstChar { it.uppercaseChar() }} ${peakStart - monthStarts[peakMonth] + 1}"
 
     return buildString {
-        appendLine("# Developer profile")
+        appendLine("# Hi, I'm Mira Field")
+        appendLine()
+        appendLine("I turn Markdown into native pages and sketch coastal landscapes in SVG.")
+        appendLine()
+        appendLine("[GitHub Community](https://github.com/orgs/community/discussions) · " +
+            "[Kotlin Community](https://kotlinlang.org/community/) · [Featured projects](#featured-projects)")
+        appendLine()
+        appendLine("![Mira Field's GitHub stats and language mix]($profileCardUrl)")
+        appendLine()
+        appendLine("*Fictional profile · Offline sample data · [GitHub Card](https://github.com/ShiinaSaku/Github-Card)*")
+        appendLine()
+        appendStack()
+        appendLine()
+        appendLine("## A year in code")
         appendLine()
         appendCalendar(daily)
         appendLine()
-        appendLine("**${daily.sum()} contributions** · **${daily.count { it > 0 }} active days**")
-        appendLine()
-        appendLine("A fictional $profileYear activity log with a **$recordStreak-day longest streak**. " +
-            "Each column runs Monday to Sunday. Brighter tiles mark busier days.")
+        appendLine("**${daily.sum()} contributions** · **${daily.count { it > 0 }} active days** · **$recordStreak-day longest streak**")
         appendLine()
         appendLine("## Weekly pulse")
         appendLine()
         appendPulse(weekly, peak)
         appendLine()
-        appendLine("The peak is **${weekly[peak]} contributions** in the week starting **$peakDate**. " +
-            "The first and last weeks include only days in $profileYear.")
+        appendLine("Peak week: **${weekly[peak]} contributions** starting **$peakDate**. Weeks run Monday to Sunday.")
+        appendLine()
+        appendLine("## Featured projects")
+        appendLine()
+        appendProject("YumeYuka/YumeMarkdown", "YUMEMARKDOWN", "KOTLIN", "#BB9EFF", "Native Markdown for Compose Multiplatform")
+        appendLine()
+        appendProject("ShiinaSaku/Github-Card", "GITHUB CARD", "TYPESCRIPT", "#6AC4FF", "The SVG generator behind my profile card")
     }
+}
+
+private fun StringBuilder.appendStack() {
+    appendLine("""<svg xmlns="http://www.w3.org/2000/svg" width="640" height="48" viewBox="0 0 640 48" aria-label="Tools: Kotlin, Compose, Swift and Git">""")
+    fun badge(x: Int, name: String, color: String, icon: String) {
+        appendLine("""<g transform="translate($x 0)"><rect width="151" height="48" rx="12" fill="$cardBackground"/>""")
+        appendLine("""<g transform="translate(15 12)" fill="$color">$icon</g>""")
+        appendLabel(name, 52, 18, 2.05, brightInk)
+        appendLine("</g>")
+    }
+    badge(0, "KOTLIN", "#BB9EFF", """<path d="M0 0H24L12 12 24 24H0Z"/>""")
+    badge(163, "COMPOSE", accentInk, """<path d="M12 0L23 6V18L12 24 1 18V6Z M12 5L6 9V15L12 19 18 15V9Z" fill-rule="evenodd"/>""")
+    badge(326, "SWIFT", "#FF967B", """<path d="M1 4Q7 10 14 13L4 1 17 11Q19 7 16 1 25 8 22 17L24 23Q20 19 16 21 7 24 0 15 7 19 13 16Z"/>""")
+    badge(489, "GIT", "#FF8569", """<path d="M12 0L24 12 12 24 0 12Z"/><path d="M7 5L18 16M12 10V18" stroke="$cardBackground" stroke-width="2.5"/>""")
+    appendLine("</svg>")
+}
+
+private fun StringBuilder.appendProject(repo: String, title: String, language: String, accent: String, description: String) {
+    append("""<a href="https://github.com/$repo">""")
+    appendCard(language.lowercase(), 86, "$repo: $description ($language)")
+    appendLine("""<path d="M25 28h24v30H25q-5 0-5-5V33q0-5 5-5M20 53q0-5 5-5h24" fill="none" stroke="$accent" stroke-width="2.5"/>""")
+    appendLine("""<path d="M32 28v12l4-3 4 3V28Z" fill="$accent"/>""")
+    appendLabel(title, 70, 22, 3.15, brightInk)
+    appendLabel(language, 71, 55, 1.85, accent)
+    appendLine("""<path d="M431 85l57-47 30 26 42-44 69 65Z" fill="$accent" opacity=".13"/>""")
+    appendLine("""<circle cx="520" cy="30" r="11" fill="$accent" opacity=".65"/>""")
+    appendLine("""<path d="M592 42l19-19m-17 0h17v17" stroke="$brightInk" stroke-width="3" fill="none"/>""")
+    appendLine("</svg></a>")
+    appendLine()
+    appendLine("[$repo](https://github.com/$repo) · $description.")
 }
 
 private fun weekOf(day: Int) = (day + firstWeekday) / 7
@@ -158,7 +203,7 @@ private fun StringBuilder.appendPulse(weekly: IntArray, peak: Int) {
 
 private fun StringBuilder.appendCard(card: String, height: Int, label: String) {
     val panel = "profile-$card-panel"
-    appendLine("""<svg xmlns="http://www.w3.org/2000/svg" width="$cardWidth" height="$height" viewBox="0 0 $cardWidth $height" role="img" aria-label="$label">""")
+    appendLine("""<svg xmlns="http://www.w3.org/2000/svg" id="profile-$card" width="$cardWidth" height="$height" viewBox="0 0 $cardWidth $height" role="img" aria-label="$label">""")
     appendLine("""<defs><linearGradient id="$panel" x1="0%" y1="0%" x2="100%" y2="100%">""")
     appendLine("""<stop offset="0" stop-color="#122C39"/><stop offset=".66" stop-color="$cardBackground"/><stop offset="1" stop-color="#18233A"/>""")
     appendLine("</linearGradient></defs>")
@@ -171,6 +216,7 @@ private val labelGlyphs = mapOf(
     'A' to "06 02 20 42 46  04 44", 'B' to "06 00 30 41 42 33 03  33 44 45 36 06",
     'C' to "40 10 01 05 16 46", 'D' to "00 30 42 44 36 06 00", 'E' to "40 00 06 46  03 33",
     'F' to "06 00 40  03 33", 'G' to "40 10 01 05 16 46 43 23", 'I' to "00 40  20 26  06 46",
+    'H' to "00 06  03 43  40 46",
     'J' to "40 45 36 16 05 04", 'K' to "00 06  40 03 46", 'L' to "00 06 46",
     'M' to "06 00 23 40 46", 'N' to "06 00 46 40", 'O' to "10 30 41 45 36 16 05 01 10",
     'P' to "06 00 30 41 42 33 03", 'R' to "06 00 30 41 42 33 03  23 46", 'S' to "40 10 01 02 13 33 44 45 36 06",

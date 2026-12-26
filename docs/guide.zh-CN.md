@@ -141,7 +141,8 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 - **Discussion** 和 **References**：任务、色块、提及、议题、PR、讨论、评审建议、提交和永久链接。**References** 使用离线快照，第三条任务可手动勾选。示例不会应用评审建议、关闭议题或合并 PR。
 - **Code** 和 **Languages**：缩进、围栏、嵌套代码块，以及每种内置高亮语言的示例。
 - **Math** 和 **Diagrams**：行内和独立公式、矩阵、分段函数、Mermaid 流程图与时序图。GeoJSON、TopoJSON 和 ASCII STL 仅显示源码。
-- **Profile**、**SVG**、**HTML** 和 **Long read**：本地生成的[贡献日历](../example/shared/src/commonMain/kotlin/ProfileArt.kt)、富士山月夜帆船动画、HTML 片段和长文目录跳转。
+- **Profile** 是[虚构开发者的个人主页](../example/shared/src/commonMain/kotlin/ProfileArt.kt)。内置的 [GitHub Card](../assets/profile-card.svg) 在本地播放统计和语言占比动画，不请求 GitHub。贡献日历、最长连续贡献天数和每周趋势取自同一年的示例数据。点击精选项目卡片可打开对应仓库。
+- **SVG**、**HTML** 和 **Long read**：富士山月夜帆船动画、HTML 片段和长文目录跳转。
 
 操作：
 
@@ -183,4 +184,5 @@ YumeMarkdown 采用 [BSD-3-Clause-Clear](../LICENSE) 许可证，不授予任何
 
 - [gemoji 表情数据](../core/src/commonMain/kotlin/GithubEmojiAliases.kt)：[MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
 - JetBrains Mono 字体：[SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
+- [个人名片快照](../assets/profile-card.svg)：使用 [GitHub Card 5.1.0](https://github.com/ShiinaSaku/Github-Card) 生成（MIT，许可声明见 SVG），头像裁自《神奈川冲浪里》。
 - 葛饰北斋《富岳三十六景》，约 1830–1832 年。大都会艺术博物馆[开放馆藏（CC0）](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access)：[凯风快晴](https://www.metmuseum.org/art/collection/search/57007)、[山下白雨](https://www.metmuseum.org/art/collection/search/56229)、[神奈川冲浪里](https://www.metmuseum.org/art/collection/search/45434)、[骏州江尻](https://www.metmuseum.org/art/collection/search/56988)、[甲州石班泽](https://www.metmuseum.org/art/collection/search/56727)。

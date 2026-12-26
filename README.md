@@ -20,7 +20,7 @@ The parser also runs on Kotlin/JS without Compose. It parses and sanitizes docum
 
 ## Demo
 
-Explore [editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github) on Android, desktop, iOS, or the web. Compare GFM and CommonMark in **Syntax**, switch light and dark pictures in **Images**, or check a task in **Discussion** and watch the source change. **Profile** draws a [contribution calendar and activity cards](example/shared/src/commonMain/kotlin/ProfileArt.kt) with inline SVG.
+Explore [editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github) on Android, desktop, iOS, or the web. Compare GFM and CommonMark in **Syntax**, switch light and dark pictures in **Images**, or check a task in **Discussion** and watch the source change. **Profile** combines an animated [GitHub Card](https://github.com/ShiinaSaku/Github-Card) with [SVG badges, a contribution calendar, weekly trends and linked projects](example/shared/src/commonMain/kotlin/ProfileArt.kt).
 
 [Try it online](https://yumeyuka.github.io/YumeMarkdown/) · [Run locally](docs/guide.md#run-the-example-app) · [Download demo builds](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
@@ -94,7 +94,7 @@ See the [guide](docs/guide.md) for GitHub page context, embedding blocks in a `L
   <a href="assets/dark.png"><img src="assets/dark.png" width="49%" alt="The same document in the GitHub dark theme"></a>
 </p>
 
-<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="Offline SVG demo showing a year of sample contributions and a weekly activity chart"></a>
+<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="Mira Field's sample profile with a GitHub card, tools, contribution history and featured projects"></a>
 
 ## License
 

@@ -20,7 +20,7 @@ class ProfileArtTest {
     @Test
     fun calendarTilesCoverTheSampleYearAndMatchTheTextSummary() {
         val document = DocumentParser.Gfm.parse(profileSource(), HtmlParseOptions())
-        val calendar = assertNotNull(document.children.findSvg())
+        val calendar = assertNotNull(document.children.findCalendar())
         val tracks = calendar.children.filterIsInstance<HtmlElement>().filter {
             it.tag == "path" && it.attr("stroke-linecap") == "square"
         }
@@ -60,10 +60,10 @@ class ProfileArtTest {
         assertTrue("$longest-day longest streak" in document.plainText)
     }
 
-    private fun List<HtmlNode>.findSvg(): HtmlElement? {
+    private fun List<HtmlNode>.findCalendar(): HtmlElement? {
         for (child in filterIsInstance<HtmlElement>()) {
-            if (child.tag == "svg") return child
-            child.children.findSvg()?.let { return it }
+            if (child.tag == "svg" && child.attr("id") == "profile-calendar") return child
+            child.children.findCalendar()?.let { return it }
         }
         return null
     }

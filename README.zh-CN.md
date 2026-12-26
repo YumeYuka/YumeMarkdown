@@ -20,7 +20,7 @@
 
 ## 示例应用
 
-在 Android、桌面、iOS 和 Web 上对照[在 GitHub 上写入](https://docs.github.com/zh/get-started/writing-on-github)体验[可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。在 **Syntax** 比较 GFM 和 CommonMark，在 **Images** 切换明暗图片，在 **Discussion** 勾选任务并查看源码变化。**Profile** 用内联 SVG 绘制[贡献日历和活动卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)。
+在 Android、桌面、iOS 和 Web 上对照[在 GitHub 上写入](https://docs.github.com/zh/get-started/writing-on-github)体验[可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。在 **Syntax** 比较 GFM 和 CommonMark，在 **Images** 切换明暗图片，在 **Discussion** 勾选任务并查看源码变化。**Profile** 用动态 [GitHub Card](https://github.com/ShiinaSaku/Github-Card) 和 [SVG 徽章、贡献日历、每周趋势及可点击的项目卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)展示个人主页。
 
 [在线体验](https://yumeyuka.github.io/YumeMarkdown/) · [本地运行](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 
@@ -94,7 +94,7 @@ GitHub 页面上下文、在 `LazyColumn` 中插入正文、自定义渲染和�
   <a href="assets/dark.png"><img src="assets/dark.png" width="49%" alt="同一篇文档在 GitHub 深色主题下的效果"></a>
 </p>
 
-<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="离线 SVG 示例：全年模拟贡献日历与每周活动趋势"></a>
+<a href="assets/profile.png"><img src="assets/profile.png" width="640" alt="Mira Field 的示例主页：GitHub 名片、技术栈、贡献记录和精选项目"></a>
 
 ## 许可证
 

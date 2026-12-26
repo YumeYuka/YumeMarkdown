@@ -212,14 +212,16 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                                 val document = state.document
                                 val actions = MarkdownDefaults.actions()
                                 val onTaskChanged = page.taskHandler(document, source, editSource)
+                                val padding = if (wide) 24.dp else 16.dp
+                                val maxWidth = if (page == DemoPage.Profile) 640.dp + padding * 2 else 920.dp
                                 LazyMarkdown(
                                     document = document,
                                     style = style,
                                     slots = demoSlots,
                                     actions = if (onTaskChanged == null) actions else actions.copy(onTaskChanged = onTaskChanged),
-                                    modifier = Modifier.widthIn(max = 920.dp),
+                                    modifier = Modifier.widthIn(max = maxWidth),
                                     listState = listState,
-                                    contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
+                                    contentPadding = PaddingValues(padding),
                                 )
                             }
                         }

@@ -34,13 +34,27 @@ class DemoPageTest {
         for (page in DemoPage.entries) {
             val document = page.parse()
             assertEquals("h1", document.children.filterIsInstance<HtmlElement>().first().tag, page.title)
-            if (page != DemoPage.Images) assertFalse(document.hasRemoteImages, page.title)
+            if (page != DemoPage.Images && page != DemoPage.Profile) assertFalse(document.hasRemoteImages, page.title)
             for (node in document.elements()) {
                 val media = node.semantic.media ?: continue
-                if (node.tag == "img") assertNotNull(bundledImage(media.url), media.url)
+                if (node.tag == "img" && media.url != profileCardUrl) assertNotNull(bundledImage(media.url), media.url)
                 for (candidate in media.candidates) assertNotNull(bundledImage(candidate.url), candidate.url)
             }
         }
+    }
+
+    @Test
+    fun profileLinksToTheBundledCardAndBothFeaturedRepositories() {
+        val document = DemoPage.Profile.parse()
+        val nodes = document.elements()
+        assertEquals(profileCardUrl, nodes.single { it.tag == "img" }.semantic.media?.url)
+        val links = nodes.filter { it.tag == "a" }
+        val projects = links.single { it.attr("href") == "#featured-projects" }
+        assertEquals("Featured projects", nodes.single { it.key == document.targetOf(projects) }.textContent())
+        assertEquals(
+            listOf("https://github.com/YumeYuka/YumeMarkdown", "https://github.com/ShiinaSaku/Github-Card"),
+            links.filter { it.children.elements().any { child -> child.tag == "svg" } }.map { it.attr("href") },
+        )
     }
 
     @Test
