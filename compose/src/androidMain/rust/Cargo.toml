@@ -1,0 +1,20 @@
+[package]
+name = "yumemarkdown-svg"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause-Clear"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+resvg = { version = "0.48.1", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+ndk = { version = "0.9", default-features = false, features = ["bitmap"] }
+
+[profile.release]
+strip = true
+lto = "thin"

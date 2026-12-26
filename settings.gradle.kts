@@ -15,7 +15,7 @@ pluginManagement {
 
 rootProject.name = "YumeMarkdown"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
-include(":core", ":compose", ":coil", ":sketch", ":material3")
+include(":core", ":compose", ":coil", ":sketch")
 
 // Composite consumers need only the libraries, not the demo or its packaging tasks.
 if (gradle.parent == null) include(":example:shared", ":example:android")

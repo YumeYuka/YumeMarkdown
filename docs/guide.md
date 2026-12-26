@@ -94,29 +94,48 @@ Add the adapter you need under the Maven group `moe.yumeyuka.markdown` to your C
 
 | Module | How to use it |
 | --- | --- |
-| [`material3`](../material3) | Pass `material3HtmlStyles()` as `style` under your app’s `MaterialTheme`. |
 | [`coil`](../coil) | Pass `coilHtmlSlots()` as `slots` to load images with Coil 3. |
 | [`sketch`](../sketch) | Pass `sketchHtmlSlots()` as `slots` to load images with Sketch 4. |
 
 Pick one image adapter, or supply your own `NativeHtmlSlots.image`. Android apps need the `INTERNET` permission for remote images; browser requests are subject to cross-origin restrictions. Inline SVG does not need an image adapter.
 
-For example, with `material3` and `coil` on the classpath:
+## Use your app theme
+
+If your app already uses Material 3, map its colors and typography to `HtmlStyles` in the app instead of adding a theme adapter. Other design systems can pass the same values without Material. The GitHub palette supplies the remaining colors, including syntax highlighting.
 
 ```kotlin
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import moe.yumeyuka.markdown.coil.coilHtmlSlots
+import androidx.compose.ui.graphics.luminance
 import moe.yumeyuka.markdown.compose.Markdown
-import moe.yumeyuka.markdown.material3.material3HtmlStyles
+import moe.yumeyuka.markdown.compose.MarkdownDefaults
 
 @Composable
 fun ThemedArticle(source: String) {
-    val slots = remember { coilHtmlSlots() }
-    Markdown(content = source, style = material3HtmlStyles(), slots = slots)
+    val colors = MaterialTheme.colorScheme
+    val body = MaterialTheme.typography.bodyLarge
+    val defaults = MarkdownDefaults.style(dark = colors.surface.luminance() < colors.onSurface.luminance())
+    val style = remember(defaults, colors, body) {
+        defaults.copy(
+            palette = defaults.palette.copy(
+                textPrimary = colors.onSurface,
+                background = colors.surface,
+                link = colors.primary,
+                codeBackground = colors.surfaceContainer,
+            ),
+            typography = defaults.typography.copy(
+                bodyFontFamily = body.fontFamily ?: defaults.typography.bodyFontFamily,
+                bodyFontSize = body.fontSize.takeIf { it.isSp && it.value > 0f }
+                    ?: defaults.typography.bodyFontSize,
+            ),
+        )
+    }
+    Markdown(content = source, style = style)
 }
 ```
 
-### Use a local Maven repository
+## Use a local Maven repository
 
 As an alternative to the composite build in the [README](../README.md), run `./gradlew publishToMavenLocal` from the YumeMarkdown checkout. Remove `includeBuild` for YumeMarkdown, add `mavenLocal()` to your app’s dependency repositories, and use versioned coordinates, for example `implementation("moe.yumeyuka.markdown:compose:0.1.0-SNAPSHOT")`. Use the `VERSION_NAME` in [gradle.properties](../gradle.properties) for your checkout, including for any adapters.
 
@@ -129,7 +148,7 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 | Syntax highlighting | Preserves GitHub’s `pl-*` classes in HTML. Built-in highlighting covers Markdown (`markdown`, `md`, `gfm`), Kotlin, Java, JS/TS, Python, C/C++, SQL, Diff, and more. Unknown languages and blocks that exceed the highlighting limits display as plain code. |
 | Math | Inline and display math, including `math` fences. Supports fractions, roots, sums, matrices, and more. Each expression is limited to 1,024 characters. |
 | Mermaid | `graph` / `flowchart` in TD, TB, BT, LR and RL directions, 14 classic shapes, labeled and bidirectional links, branches, loops, and single-level `subgraph` groups. Also basic sequence diagrams. Up to 32 nodes and 48 edges. Nested groups, links to groups, scripts and unsupported syntax display as source. |
-| SVG | Static graphics, concurrent CSS keyframes and a subset of SMIL. Supports stepped and Bézier easing, compatible path morphs, and motion along lines and quadratic or cubic curves (including local `mpath` references). Playback pauses offscreen and respects disabled system animations where reported by Compose. Text uses system fonts. Embedded web fonts, complex `foreignObject` layouts and the full browser CSS cascade are not supported. |
+| SVG | Static graphics, concurrent CSS keyframes with per-segment easing, and a subset of SMIL. Supports timed `set` changes, local targets and timing references, compatible path morphs, and motion along lines, Bézier curves, elliptical arcs and multiple contours (including local `mpath` references). Playback pauses offscreen and respects disabled system animations where reported by Compose. Text uses system fonts. Event-driven animation, embedded web fonts, complex `foreignObject` layouts and the full browser CSS cascade are not supported. |
 
 ## Run the example app
 
@@ -151,6 +170,8 @@ Controls:
 - Only **Discussion** (an editable issue) and **References** (an editable pull request) let you toggle GFM tasks in the preview, updating `[ ]` and `[x]` in the local draft. Document and README previews, raw HTML and unmapped tasks are read-only. You can edit the source of any example. Nothing is sent to GitHub.
 
 Building from source requires JDK 21 and Android SDK Platform 37.2. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties` at the repository root. JS and Wasm tasks also require Node.js 24 and npm. Run commands from the YumeMarkdown root; on Windows use `gradlew.bat` instead of `./gradlew`.
+
+Building Android packages from source (including `includeBuild`) also requires [rustup](https://rustup.rs/) and `sdkmanager "ndk;27.1.12297006"`. Rustup provisions the pinned compiler and Android targets on first use. The `compose` AAR includes the native SVG renderer; consuming it from Maven requires no Rust toolchain or NDK.
 
 | Target | Command |
 | --- | --- |
@@ -184,6 +205,7 @@ To publish the [web demo](https://yumeyuka.github.io/YumeMarkdown/), select **Gi
 
 YumeMarkdown is licensed under [BSD-3-Clause-Clear](../LICENSE), which grants no express or implied patent rights.
 
+- [resvg](https://github.com/linebender/resvg) for Android SVG rendering: Apache-2.0 or MIT.
 - [gemoji data](../core/src/commonMain/kotlin/GithubEmojiAliases.kt): [MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
 - JetBrains Mono font: [SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
 - Katsushika Hokusai, *Thirty-six Views of Mount Fuji*, c. 1830–32. The Metropolitan Museum of Art, [Open Access (CC0)](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access): [Red Fuji](https://www.metmuseum.org/art/collection/search/57007), [Storm below Mount Fuji](https://www.metmuseum.org/art/collection/search/56229), [The Great Wave](https://www.metmuseum.org/art/collection/search/45434), [Ejiri](https://www.metmuseum.org/art/collection/search/56988), [Kajikazawa](https://www.metmuseum.org/art/collection/search/56727).

@@ -31,8 +31,25 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37.2'
+          packages: 'platform-tools platforms;android-37.2 ndk;27.1.12297006'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Test native SVG rasterization
+        working-directory: compose/src/androidMain/rust
+        run: cargo test --locked --target-dir ../../../build/cargo
+      - name: Check Android dependency boundaries
+        run: |
+          for module in compose coil sketch; do
+            ./gradlew ":$module:dependencies" --configuration androidRuntimeClasspath --console=plain > "$RUNNER_TEMP/$module.txt"
+          done
+          reject() {
+            if grep -E "$2| FAILED$" "$RUNNER_TEMP/$1.txt"; then
+              echo "::error::Unexpected Android dependency in $1"
+              exit 1
+            fi
+          }
+          reject compose 'io\.coil-kt\.|io\.github\.panpf\.sketch|compose\.material3:|io\.ktor:'
+          reject coil 'io\.github\.panpf\.sketch'
+          reject sketch 'io\.coil-kt\.'
       - name: Test JVM, Android host and Node targets
         run: >-
           ./gradlew :core:jvmTest :core:jsNodeTest :core:wasmJsNodeTest
@@ -64,14 +81,18 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37.2'
+          packages: 'platform-tools platforms;android-37.2 ndk;27.1.12297006'
       - uses: gradle/actions/setup-gradle@v4
       - name: Publish all targets locally and check both iOS variants
         run: |
           repo="$RUNNER_TEMP/maven"
           ./gradlew publishToMavenLocal -Dmaven.repo.local="$repo"
           version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
-          for module in core compose material3 coil sketch; do
+          aar="$repo/moe/yumeyuka/markdown/compose-android/$version/compose-android-$version.aar"
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            unzip -tq "$aar" "jni/$abi/libyumemarkdown_svg.so"
+          done
+          for module in core compose coil sketch; do
             for target in iosarm64 iossimulatorarm64; do
               artifact="$module-$target"
               file="$repo/moe/yumeyuka/markdown/$artifact/$version/$artifact-$version.klib"

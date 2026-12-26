@@ -30,13 +30,15 @@ Explore [editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) ba
 | --- | --- |
 | [`core`](core) | Offline parsing and an immutable document tree. No UI dependencies. |
 | [`compose`](compose) | Native rendering, lazy lists, GitHub themes, syntax highlighting, math, Mermaid, and inline SVG. Includes `core`. |
-| [`material3`](material3) | Styles from your app's `MaterialTheme`. |
 | [`coil`](coil) | Remote images via Coil 3. |
 | [`sketch`](sketch) | Remote images via Sketch 4. |
+
+`compose` needs neither a Material theme nor an image loader. For an existing theme, [pass your own colors and typography](docs/guide.md#use-your-app-theme).
 
 ## Getting started
 
 Clone [YumeMarkdown](https://github.com/YumeYuka/YumeMarkdown) next to your app and include it as a Gradle composite build. This uses the local source without a published version.
+For Android source builds, also install [rustup and the Android NDK](docs/guide.md#run-the-example-app). Applications using the published AAR do not need either tool.
 
 ```kotlin
 // settings.gradle.kts
@@ -48,9 +50,6 @@ includeBuild("../YumeMarkdown")
 kotlin {
     sourceSets.commonMain.dependencies {
         implementation("moe.yumeyuka.markdown:compose")
-
-        // Optional: match your Material 3 theme.
-        // implementation("moe.yumeyuka.markdown:material3")
 
         // Optional: choose one remote image loader.
         // implementation("moe.yumeyuka.markdown:coil")

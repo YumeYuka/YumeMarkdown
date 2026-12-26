@@ -19,22 +19,25 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
-import com.hashsequence.coilresvg.SvgRenderer
-import java.nio.ByteBuffer
 import kotlin.math.ceil
 import moe.yumeyuka.markdown.core.SvgViewBox
+
+private object AndroidSvgRenderer {
+    init { System.loadLibrary("yumemarkdown_svg") }
+
+    external fun render(markup: ByteArray, target: Bitmap): Boolean
+}
 
 internal actual fun renderNativeSvg(
     markup: String,
     pixels: SvgPixelSize,
     dimensions: Pair<Float, Float>,
     sampledGeometry: Boolean,
-): ImageBitmap? = SvgRenderer.fromData(markup.encodeToByteArray()).use { renderer ->
-    // resvg fits the parsed tree to these pixels and returns premultiplied RGBA.
-    val result = renderer.render(pixels.width.toUInt(), pixels.height.toUInt())
-    Bitmap.createBitmap(pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
-        .apply { copyPixelsFromBuffer(ByteBuffer.wrap(result.pixels)) }
-        .asImageBitmap()
+): ImageBitmap? {
+    val target = Bitmap.createBitmap(pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
+    if (AndroidSvgRenderer.render(markup.encodeToByteArray(), target)) return target.asImageBitmap()
+    target.recycle()
+    return null
 }
 
 internal actual fun createSvgGridDisplay(box: SvgViewBox): SvgGridDisplay? {

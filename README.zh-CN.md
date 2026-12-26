@@ -30,13 +30,15 @@
 | --- | --- |
 | [`core`](core) | 离线解析和不可变文档树，不依赖 UI 框架。 |
 | [`compose`](compose) | 原生排版、懒列表、GitHub 主题、代码高亮、公式、Mermaid 和内联 SVG。已包含 `core`。 |
-| [`material3`](material3) | 从应用的 `MaterialTheme` 读取样式。 |
 | [`coil`](coil) | 通过 Coil 3 加载远程图片。 |
 | [`sketch`](sketch) | 通过 Sketch 4 加载远程图片。 |
+
+`compose` 不依赖 Material 主题或图片加载器。已有应用主题时，可以[传入自己的配色和排版](docs/guide.zh-CN.md#沿用应用主题)。
 
 ## 快速开始
 
 将 [YumeMarkdown](https://github.com/YumeYuka/YumeMarkdown) 克隆到应用工程的同级目录，使用 Gradle 组合构建直接接入本地源码，无需先发布依赖。
+从源码构建 Android 版还需安装 [rustup 和 Android NDK](docs/guide.zh-CN.md#运行示例应用)。使用已发布的 AAR 时不需要这两项工具。
 
 ```kotlin
 // settings.gradle.kts
@@ -48,9 +50,6 @@ includeBuild("../YumeMarkdown")
 kotlin {
     sourceSets.commonMain.dependencies {
         implementation("moe.yumeyuka.markdown:compose")
-
-        // 可选：沿用应用的 Material 3 主题。
-        // implementation("moe.yumeyuka.markdown:material3")
 
         // 可选：选择一个远程图片加载器。
         // implementation("moe.yumeyuka.markdown:coil")

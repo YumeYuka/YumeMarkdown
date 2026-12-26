@@ -94,29 +94,48 @@ fun ThreadBody(documentKey: String, document: Document, comments: List<String>) 
 
 | 模块 | 用法 |
 | --- | --- |
-| [`material3`](../material3) | 在应用的 `MaterialTheme` 下，将 `material3HtmlStyles()` 传给 `style` 参数。 |
 | [`coil`](../coil) | 将 `coilHtmlSlots()` 传给 `slots` 参数，使用 Coil 3 加载图片。 |
 | [`sketch`](../sketch) | 将 `sketchHtmlSlots()` 传给 `slots` 参数，使用 Sketch 4 加载图片。 |
 
 选择一个图片适配器，或自行实现 `NativeHtmlSlots.image`。Android 应用需要声明 `INTERNET` 权限才能加载远程图片，浏览器请求则受跨域策略限制。内联 SVG 不需要图片适配器。
 
-下面的示例需要 `material3` 和 `coil` 依赖：
+## 沿用应用主题
+
+如果应用已经使用 Material 3，可以在应用侧把主题色和字体传入 `HtmlStyles`，不必额外引入主题适配模块。其他设计系统也可以直接提供这些值，不需要 Material。其余配色（包括代码高亮）继续使用 GitHub 主题。
 
 ```kotlin
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import moe.yumeyuka.markdown.coil.coilHtmlSlots
+import androidx.compose.ui.graphics.luminance
 import moe.yumeyuka.markdown.compose.Markdown
-import moe.yumeyuka.markdown.material3.material3HtmlStyles
+import moe.yumeyuka.markdown.compose.MarkdownDefaults
 
 @Composable
 fun ThemedArticle(source: String) {
-    val slots = remember { coilHtmlSlots() }
-    Markdown(content = source, style = material3HtmlStyles(), slots = slots)
+    val colors = MaterialTheme.colorScheme
+    val body = MaterialTheme.typography.bodyLarge
+    val defaults = MarkdownDefaults.style(dark = colors.surface.luminance() < colors.onSurface.luminance())
+    val style = remember(defaults, colors, body) {
+        defaults.copy(
+            palette = defaults.palette.copy(
+                textPrimary = colors.onSurface,
+                background = colors.surface,
+                link = colors.primary,
+                codeBackground = colors.surfaceContainer,
+            ),
+            typography = defaults.typography.copy(
+                bodyFontFamily = body.fontFamily ?: defaults.typography.bodyFontFamily,
+                bodyFontSize = body.fontSize.takeIf { it.isSp && it.value > 0f }
+                    ?: defaults.typography.bodyFontSize,
+            ),
+        )
+    }
+    Markdown(content = source, style = style)
 }
 ```
 
-### 使用本地 Maven 仓库
+## 使用本地 Maven 仓库
 
 除了 [README](../README.zh-CN.md) 中的组合构建，还可以在 YumeMarkdown 根目录运行 `./gradlew publishToMavenLocal`。移除应用中引入 YumeMarkdown 的 `includeBuild`，在应用的依赖仓库中加入 `mavenLocal()`，再改用带版本号的坐标，例如 `implementation("moe.yumeyuka.markdown:compose:0.1.0-SNAPSHOT")`。库和适配器的版本均以当前检出版本的 [gradle.properties](../gradle.properties) 中的 `VERSION_NAME` 为准。
 
@@ -129,7 +148,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 | 代码高亮 | 保留 GitHub HTML 中的 `pl-*` 类。内置 Markdown（`markdown`、`md`、`gfm`）、Kotlin、Java、JS/TS、Python、C/C++、SQL、Diff 等语言的高亮。遇到未知语言或超出高亮限制时，以纯文本代码显示。 |
 | 数学公式 | 支持行内公式、独立公式和 `math` 代码块，可排版分数、根式、求和和矩阵等。每个表达式最多 1,024 个字符。 |
 | Mermaid | `graph` / `flowchart` 支持 TD、TB、BT、LR、RL，14 种经典节点形状、带标签和双向连线、分支、回路及单层 `subgraph` 分组。另支持基础时序图。最多 32 个节点、48 条连线。嵌套分组、直接连到分组、脚本等不支持的写法显示为源码。 |
-| SVG | 支持静态图形、并行 CSS 关键帧和部分 SMIL 动画，包括阶跃与贝塞尔缓动、结构兼容的路径变形，以及沿直线、二次或三次贝塞尔曲线运动（含本地 `mpath` 引用）。移出可见区域后暂停；Compose 报告系统已关闭动画时显示静态内容。文本使用系统字体；不支持嵌入的网页字体、复杂的 `foreignObject` 布局或完整的浏览器 CSS 级联。 |
+| SVG | 支持静态图形、并行 CSS 关键帧与分段缓动，以及部分 SMIL 动画。可用 `set` 定时改变属性、引用图内目标与动画起止时间、在结构兼容的路径之间变形，也可沿直线、贝塞尔曲线、椭圆弧和多段轮廓运动（含本地 `mpath` 引用）。移出可见区域后暂停；Compose 报告系统已关闭动画时显示静态内容。文本使用系统字体；不支持事件驱动的动画、嵌入的网页字体、复杂的 `foreignObject` 布局或完整的浏览器 CSS 级联。 |
 
 ## 运行示例应用
 
@@ -151,6 +170,8 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 - 只有 **Discussion**（有编辑权限的议题）和 **References**（有编辑权限的拉取请求）允许在 GFM 预览中勾选任务，同步修改本地草稿的 `[ ]` 和 `[x]`。普通文档、README、原始 HTML 和无法对应到源码的任务只读。所有示例都能直接编辑源码，不会提交到 GitHub。
 
 从源码构建需要 JDK 21 和 Android SDK Platform 37.2。通过 `ANDROID_HOME` 或仓库根目录 `local.properties` 中的 `sdk.dir` 指定 SDK 路径。JS 和 Wasm 任务还需要 Node.js 24 与 npm。请在 YumeMarkdown 根目录运行以下命令；Windows 上用 `gradlew.bat` 替代 `./gradlew`。
+
+从源码打包 Android 版（包括 `includeBuild`）还需安装 [rustup](https://rustup.rs/) 并运行 `sdkmanager "ndk;27.1.12297006"`。首次构建时 rustup 会自动安装指定版本的编译器和 Android 目标。`compose` 的 AAR 已包含原生 SVG 渲染器，通过 Maven 引入时不需要 Rust 工具链或 NDK。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -184,6 +205,7 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 YumeMarkdown 采用 [BSD-3-Clause-Clear](../LICENSE) 许可证，不授予任何明示或默示的专利许可。
 
+- Android SVG 渲染器 [resvg](https://github.com/linebender/resvg)：Apache-2.0 或 MIT。
 - [gemoji 表情数据](../core/src/commonMain/kotlin/GithubEmojiAliases.kt)：[MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
 - JetBrains Mono 字体：[SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
 - 葛饰北斋《富岳三十六景》，约 1830–1832 年。大都会艺术博物馆[开放馆藏（CC0）](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access)：[凯风快晴](https://www.metmuseum.org/art/collection/search/57007)、[山下白雨](https://www.metmuseum.org/art/collection/search/56229)、[神奈川冲浪里](https://www.metmuseum.org/art/collection/search/45434)、[骏州江尻](https://www.metmuseum.org/art/collection/search/56988)、[甲州石班泽](https://www.metmuseum.org/art/collection/search/56727)。

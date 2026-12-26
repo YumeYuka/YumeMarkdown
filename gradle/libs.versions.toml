@@ -17,6 +17,7 @@ ktor = "3.4.3"
 androidMinSdk = "24"
 androidCompileSdk = "37"
 androidCompileSdkMinor = "2"
+androidNdk = "27.1.12297006"
 jvm = "21"
 
 [libraries]
@@ -37,7 +38,6 @@ skia-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeSkia" 
 skia-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeSkia" }
 skiko = { module = "org.jetbrains.skiko:skiko", version.ref = "skiko" }
 okio = { module = "com.squareup.okio:okio", version = "3.19.0" }
-resvg = { module = "com.hashsequence:coil-resvg", version = "1.2.0" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
 sketch-compose = { module = "io.github.panpf.sketch4:sketch-compose", version.ref = "sketch" }
