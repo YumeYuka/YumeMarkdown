@@ -47,9 +47,17 @@ internal fun nativeSvgTyping(root: Element, box: SvgViewBox?): SvgTyping? {
             path.children().singleOrNull()?.takeIf {
                 it.normalName() == "animate" && it.attr("attributeName") == "d"
             } ?: return null
-        val duration =
-            animation.attr("dur").removeSuffix("ms").toLongOrNull()?.takeIf { it in 100..600000 }
-                ?: return null
+        // The fast painter is a repeating sequence; a finite or delayed reveal belongs to SMIL.
+        val previous = paths[(i + paths.lastIndex) % paths.size].children().singleOrNull()?.id().orEmpty()
+        val begin = animation.attr("begin").replace(" ", "")
+        val repeats = animation.attr("repeatCount")
+        val chained = previous.isNotEmpty() && (repeats.isEmpty() || repeats == "1") &&
+            if (i == 0) begin == "0s;$previous.end" || begin == "0ms;$previous.end" else begin == "$previous.end"
+        val looping = paths.size == 1 && repeats == "indefinite" && begin in listOf("", "0", "0s", "0ms")
+        if ((!chained && !looping) || animation.attr("calcMode") !in listOf("", "linear") ||
+            animation.hasAttr("end") || animation.hasAttr("repeatDur") || animation.hasAttr("href") ||
+            animation.hasAttr("xlink:href")) return null
+        val duration = animation.attr("dur").svgSmilMillis()?.takeIf { it in 100..600000 } ?: return null
         if (millis != 0L && duration != millis) return null
         millis = duration
         val values =
@@ -62,6 +70,7 @@ internal fun nativeSvgTyping(root: Element, box: SvgViewBox?): SvgTyping? {
         )
             return null
         val y = values[0][1].toFloatOrNull()?.takeIf { it in 0f..box.height } ?: return null
+        if (values.any { it[1].toFloatOrNull() != y }) return null
         val times =
             animation.attr("keyTimes").split(';').map { it.trim().toFloatOrNull() ?: return null }
         if (

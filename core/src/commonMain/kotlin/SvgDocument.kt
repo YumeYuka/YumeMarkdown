@@ -99,6 +99,9 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     val compiler = if (snapshot) SvgTimelineCompiler().apply { collect(root) } else null
     val raster = if (snapshot) nativeSvgSnapshot(root) else markup
     if (raster.exceedsUtf8Limit(MaxSvgBytes)) return null
+    val timeline = compiler?.finish(root, raster)
+    val poster = if (timeline != null && timeline.durationMillis == 0L) timeline.markupAt(0) else raster
+    if (timeline?.durationMillis == 0L && poster.exceedsUtf8Limit(MaxSvgBytes)) return null
     return SanitizedSvgDocument(
         markup,
         width,
@@ -108,8 +111,8 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
         motion,
         rects,
         typing,
-        raster,
-        compiler?.finish(root, raster),
+        poster,
+        timeline,
     )
 }
 
@@ -230,7 +233,8 @@ private class SvgSanitizeSession(private val allowSvgImages: Boolean = true) {
                             frames.append(step).append(" {").append(cleaned).append("} ")
                     }
                     if (frames.isNotEmpty()) {
-                        out.append(selector).append(" {").append(frames).append("} ")
+                        out.append("@keyframes ").append(selector.dropWhile { !it.isWhitespace() }.trim())
+                            .append(" {").append(frames).append("} ")
                         hasDynamicFeatures = true
                     }
                 }

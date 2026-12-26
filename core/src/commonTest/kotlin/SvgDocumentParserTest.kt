@@ -151,7 +151,7 @@ class SvgDocumentParserTest {
     }
 
     @Test
-    fun smilSetAndAnimateUseStaticSnapshot() {
+    fun smilSetAndAnimateKeepAPlayableTimelineAsWellAsAStaticPoster() {
         for (animation in
             listOf(
                 "<set attributeName=\"opacity\" to=\"0\"/>",
@@ -164,6 +164,8 @@ class SvgDocumentParserTest {
                     ),
                 )
             assertTrue(document.usesStaticSnapshot)
+            assertNotNull(document.timeline)
+            assertFalse("<set" in document.rasterMarkup || "<animate" in document.rasterMarkup)
         }
     }
 
@@ -471,7 +473,7 @@ class SvgDocumentParserTest {
         fun motion(animation: String, extra: String = "") =
             assertNotNull(
                 sanitizeSvgDocument(
-                    """<svg viewBox="0 0 100 100"><g><path d="M5 5L10 20"/>$animation</g>$extra</svg>""",
+                    """<svg viewBox="0 0 100 100"><g><circle cx="10" cy="10" r="5"/>$animation</g>$extra</svg>""",
                 ),
             )
         val rotate =
@@ -486,5 +488,23 @@ class SvgDocumentParserTest {
         assertTrue(motion(fade, "<rect width='50' height='20'/>").usesStaticSnapshot)
         assertTrue(motion(fade.replace("500ms", "0s")).usesStaticSnapshot)
         assertTrue(motion(fade.replace("indefinite", "3")).usesStaticSnapshot)
+    }
+
+    @Test
+    fun offscreenGeometryCanMoveIntoTheViewportAndFiniteTextPathsDoNotLoopForever() {
+        val moving = assertNotNull(sanitizeSvgDocument(
+            """<svg viewBox="0 0 100 50"><circle cx="-20" cy="25" r="8">
+            <animateTransform attributeName="transform" type="translate" from="0" to="100" dur="1s" repeatCount="indefinite"/>
+            </circle></svg>""",
+        ))
+        assertNull(moving.motion)
+        assertTrue("translate(50.0)" in assertNotNull(moving.timeline).markupAt(500))
+        val typing = assertNotNull(sanitizeSvgDocument(
+            """<svg viewBox="0 0 100 50"><path id="p" d="M0 25h0">
+            <animate attributeName="d" dur="1000ms" values="M0 25h0;M0 25h100;M0 25h100;M0 25h0" keyTimes="0;.4;.8;1"/>
+            </path><text fill="#123456" font-size="12"><textPath href="#p">Once</textPath></text></svg>""",
+        ))
+        assertNull(typing.typing)
+        assertEquals(1000L, assertNotNull(typing.timeline).durationMillis)
     }
 }

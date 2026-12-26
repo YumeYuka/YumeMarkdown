@@ -39,44 +39,57 @@ internal data class SvgTiming(
     val easing: SvgEasing = SvgEasing.Linear,
     private val direction: SvgDirection = SvgDirection.Normal,
     private val fill: SvgFill = SvgFill.None,
+    private val limit: Long = Long.MAX_VALUE,
+    private val constant: Boolean = false,
+    private val paused: Boolean = false,
 ) {
-    private val activeDuration = duration * repeats
-    val end =
-        if (repeats.isInfinite()) Long.MAX_VALUE
-        else ceil(delay + activeDuration).toLong().coerceAtLeast(0)
+    private val activeDuration =
+        if (limit == Long.MAX_VALUE) duration * repeats else minOf(duration * repeats, limit.toDouble())
+    private val cycles = activeDuration / duration
+    val activeEnd = if (activeDuration.isInfinite()) Long.MAX_VALUE else ceil(delay + activeDuration).toLong()
+    val end = when {
+        paused -> 0L
+        constant && (fill.after || activeEnd == Long.MAX_VALUE) -> delay.coerceAtLeast(0)
+        else -> activeEnd.coerceAtLeast(0)
+    }
+    val needsBase = (delay > 0 && !fill.before) || (activeEnd != Long.MAX_VALUE && !fill.after)
 
-    val needsBase = (delay > 0 && !fill.before) || (!repeats.isInfinite() && !fill.after)
-
-    fun applies(time: Long): Boolean =
-        when {
+    fun applies(elapsed: Long): Boolean {
+        val time = if (paused) 0L else elapsed
+        return when {
             time < delay -> fill.before
-            !repeats.isInfinite() && time >= end -> fill.after
+            activeEnd != Long.MAX_VALUE && time >= activeEnd -> fill.after
             else -> true
         }
+    }
 
-    fun progress(time: Long): Float =
-        when {
+    fun progress(elapsed: Long): Float {
+        val time = if (paused) 0L else elapsed
+        return when {
             time < delay -> if (direction.reversed(0)) 1f else 0f
-            !repeats.isInfinite() && time >= end -> {
-                val cycle = (ceil(repeats).toLong() - 1).coerceAtLeast(0)
-                val progress = (repeats - cycle).toFloat()
+            activeEnd != Long.MAX_VALUE && time >= activeEnd -> {
+                val cycle = (ceil(cycles).toLong() - 1).coerceAtLeast(0)
+                val progress = (cycles - cycle).toFloat()
                 if (direction.reversed(cycle)) 1f - progress else progress
             }
             else -> {
-                val elapsed = time.coerceAtMost(Long.MAX_VALUE - MaxClockMillis) - delay
-                val progress = (elapsed % duration).toFloat() / duration
-                if (direction.reversed(elapsed / duration)) 1f - progress else progress
+                val local = time.coerceAtMost(Long.MAX_VALUE - MaxClockMillis) - delay
+                val progress = (local % duration).toFloat() / duration
+                if (direction.reversed(local / duration)) 1f - progress else progress
             }
         }
+    }
 
     // The before flag selects the lower side of a discontinuity at a fill boundary.
-    fun beforeStep(time: Long): Boolean =
-        when {
+    fun beforeStep(elapsed: Long): Boolean {
+        val time = if (paused) 0L else elapsed
+        return when {
             time < delay -> !direction.reversed(0)
-            !repeats.isInfinite() && time >= end ->
-                direction.reversed((ceil(repeats).toLong() - 1).coerceAtLeast(0))
+            activeEnd != Long.MAX_VALUE && time >= activeEnd ->
+                direction.reversed((ceil(cycles).toLong() - 1).coerceAtLeast(0))
             else -> false
         }
+    }
 }
 
 internal sealed interface SvgEasing {
@@ -137,11 +150,18 @@ internal fun String.svgMillis(): Long? {
     return number?.takeIf { it in -MaxClockMillis.toDouble()..MaxClockMillis.toDouble() }?.toLong()
 }
 
+private val clockValue = Regex("""([+-])?(?:(\d+):)?([0-5]\d):([0-5]\d(?:\.\d+)?)""")
+
 internal fun String.svgSmilMillis(): Long? {
     val value = trim()
     if (value.length > 32) return null
     val time =
         when {
+            ':' in value -> {
+                val (sign, hours, minutes, seconds) = clockValue.matchEntire(value)?.destructured ?: return null
+                val total = (hours.ifEmpty { "0" }.toDouble() * 60 + minutes.toInt()) * 60 + seconds.toDouble()
+                total * if (sign == "-") -1000 else 1000
+            }
             value.endsWith("min") -> value.dropLast(3).toDoubleOrNull()?.times(60_000)
             value.endsWith('h') -> value.dropLast(1).toDoubleOrNull()?.times(3_600_000)
             value.endsWith('s') -> return value.svgMillis()
@@ -299,14 +319,15 @@ internal fun svgCssAnimations(style: Map<String, String>): List<Pair<String, Svg
                 val values = fields[index]!!
                 return values[i % values.size].lowercase()
             }
-            if (field(7) != "running") continue
-            val duration = field(1).svgMillis()?.takeIf { it >= 16 } ?: continue
+            val state = field(7)
+            if (state != "running" && state != "paused") continue
+            val duration = field(1).svgMillis()?.takeIf { it > 0 } ?: continue
             val delay = field(2).svgMillis() ?: continue
             val easing = cssSvgEasing(field(3)) ?: continue
             val count = svgRepeat(field(4), "infinite", allowZero = true) ?: continue
             val direction = cssDirection(field(5)) ?: continue
             val fill = cssFill(field(6)) ?: continue
-            add(name to SvgTiming(duration, delay, count, easing, direction, fill))
+            add(name to SvgTiming(duration, delay, count, easing, direction, fill, paused = state == "paused"))
         }
     }
 }

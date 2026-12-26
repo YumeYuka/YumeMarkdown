@@ -57,11 +57,15 @@ internal constructor(
     private val easings: List<SvgEasing>?,
     private val path: Boolean,
     private val lower: SvgTrack?,
+    private val keywords: List<String>? = null,
+    private val arcFlags: Set<Int> = emptySet(),
+    private val distance: SvgMotionProgress? = null,
+    private val prependMotion: Boolean = false,
 ) {
     internal val end: Long = maxOf(clock.end, lower?.end ?: 0L)
     internal val layers: Int = 1 + (lower?.layers ?: 0)
     internal val sceneCompatible: Boolean =
-        (!clock.needsBase || base != null) &&
+        !prependMotion && keywords == null && (!clock.needsBase || base != null) &&
             (lower == null || (lower.sceneCompatible && lower.parts == parts && lower.color == color))
     val estimatedBytes: Int =
         256 + parts.sumOf { 48 + it.length * 2 } + frames.sumOf { 80 + it.second.size * 24 } +
@@ -74,7 +78,8 @@ internal constructor(
     }
 
     private inline fun interpolate(time: Long, emit: (Int, Float) -> Unit) {
-        val t = clock.progress(time)
+        val fraction = clock.progress(time)
+        val t = distance?.at(fraction) ?: fraction
         // Upper bound handles both discrete transitions and repeated SMIL keyTimes.
         var lo = 0
         var hi = frames.size
@@ -102,7 +107,7 @@ internal constructor(
                 1f -> to[i]
                 else -> from[i] + (to[i] - from[i]) * f
             }
-            emit(i, value)
+            emit(i, if (i !in arcFlags) value else if (value > 0f) 1f else 0f)
         }
     }
 
@@ -110,7 +115,7 @@ internal constructor(
     fun sample(time: Long, output: FloatArray) {
         val elapsed = time.coerceAtLeast(0)
         val track = active(elapsed)
-        if (track != null && (track === this || (track.parts == parts && track.color == color))) {
+        if (track != null && track.keywords == null && (track === this || (track.parts == parts && track.color == color))) {
             track.interpolate(elapsed) { i, value -> output[i] = value }
         } else {
             for (i in 0 until parts.lastIndex) output[i] = if (track == null) base?.get(i) ?: Float.NaN else Float.NaN
@@ -125,6 +130,10 @@ internal constructor(
             track != null -> {
                 track.interpolate(time) { i, value -> track.appendNumber(out, i, value) }
                 out.append(track.parts.last())
+                if (track.prependMotion) {
+                    out.append(' ')
+                    track.lower?.write(out, time, null)
+                }
             }
             base != null -> {
                 for (i in base.indices) appendNumber(out, i, base[i])
@@ -137,8 +146,12 @@ internal constructor(
 
     private fun appendNumber(out: StringBuilder, index: Int, number: Float) {
         out.append(parts[index])
-        if (color) {
+        if (keywords != null) {
+            out.append(keywords[number.toInt()])
+        } else if (color && index < 3) {
             out.append(number.roundToInt().coerceIn(0, 255))
+        } else if (color) {
+            out.append(number.coerceIn(0f, 1f))
         } else if (path && number == number.toInt().toFloat()) {
             // In particular, SVG arc flags accept only integer tokens.
             out.append(number.toInt())
@@ -171,11 +184,19 @@ internal val geometric =
         "dy",
         "points",
         "offset",
+        "viewBox",
+        "startOffset",
+        "textLength",
     )
 private val colors = setOf("fill", "stroke", "color", "stop-color")
+private val keywordValues = mapOf(
+    "visibility" to listOf("visible", "hidden", "collapse"),
+    "display" to listOf("inline", "none", "block"),
+)
 internal val supported =
     geometric +
         colors +
+        keywordValues.keys +
         setOf(
             "opacity",
             "fill-opacity",
@@ -188,7 +209,7 @@ internal val supported =
             "stop-opacity",
             "letter-spacing",
         )
-internal val inherited = setOf("fill", "stroke", "color", "fill-opacity", "stroke-opacity", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "font-size", "letter-spacing")
+internal val inherited = setOf("fill", "stroke", "color", "visibility", "fill-opacity", "stroke-opacity", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "font-size", "letter-spacing")
 internal val transforms = setOf("rotate", "scale", "translate", "skewX", "skewY", "matrix")
 private val translateAxis = Regex("""translate([XY])\(([-+.\d]+)\)""")
 private val transformList = Regex("""(?:[A-Za-z]+\([0-9.,+\s-]+\)\s*)+""")
@@ -204,26 +225,22 @@ private fun escapeAttribute(value: String): String = buildString(value.length) {
     }
 }
 
-private fun normalizeValue(property: String, raw: String): String? {
-    val value = raw.trim().replace("px", "")
+internal fun normalizeSvgTransform(raw: String): String? = normalizeValue("transform", raw)
+
+private fun normalizeValue(property: String, raw: String, alpha: Boolean = false): String? {
     if (property in colors) {
-        val hex = when (value.lowercase()) {
-            "black" -> "000"
-            "white" -> "fff"
-            else -> value.removePrefix("#").takeIf { value.startsWith('#') } ?: return null
-        }
-        if (
-            (hex.length != 3 && hex.length != 6) ||
-                hex.any { it.digitToIntOrNull(16) == null }
-        )
-            return null
-        return hex.chunked(hex.length / 3).joinToString(",", "rgb(", ")") {
-            (if (it.length == 1) it + it else it).toInt(16).toString()
-        }
+        val argb = parseSvgColor(raw) ?: return null
+        val channels = "${argb ushr 16 and 255},${argb ushr 8 and 255},${argb and 255}"
+        return if (alpha) "rgba($channels,${(argb ushr 24) / 255f})" else "rgb($channels)"
+    }
+    val value = raw.trim().replace("px", "")
+    if (property.endsWith("opacity") && value.endsWith('%')) {
+        val percent = value.dropLast(1).toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+        return (percent / 100f).toString()
     }
     if (property == "transform") {
         val normalized =
-            translateAxis.replace(value.replace("deg", "").replace(',', ' ')) { m ->
+            translateAxis.replace(value.replace("deg", "").replace(transformSeparator, " ")) { m ->
                 val n = m.groupValues[2]
                 if (m.groupValues[1] == "X") "translate($n 0)" else "translate(0 $n)"
             }
@@ -255,6 +272,19 @@ private fun numericValue(value: String): NumericValue? {
     return NumericValue(parts, numbers)
 }
 
+private val transformSeparator = Regex("""[,\s]+""")
+
+/** Only like units and argument lists can be added without resolving a viewport or font. */
+internal fun addSvgValues(property: String, start: String, delta: String): String? {
+    if (property in colors || property in keywordValues || property == "d") return null
+    val a = numericValue(normalizeValue(property, start) ?: return null) ?: return null
+    val b = numericValue(normalizeValue(property, delta) ?: return null) ?: return null
+    if (a.parts != b.parts) return null
+    return buildString {
+        for (i in a.numbers.indices) append(a.parts[i]).append(a.numbers[i] + b.numbers[i])
+        append(a.parts.last())
+    }
+}
 private val transformName = Regex("[A-Za-z]+(?=\\()")
 
 private fun transformIdentity(parts: List<String>): List<Float>? {
@@ -313,15 +343,24 @@ internal fun compileTrack(
     easings: List<SvgEasing>?,
     trustedMotion: Boolean,
     normalizedBase: String? = null,
+    distance: SvgMotionProgress? = null,
 ): SvgTrack? {
     if (values.size !in 2..128 || values.first().first != 0f) return null
     if (calculation != SvgCalculation.Discrete && values.last().first != 1f) return null
     val path = property == "d"
+    val keywords = keywordValues[property]
+    fun translucent(value: String) = parseSvgColor(value)?.let { it ushr 24 != 255 } == true
+    val alpha = property in colors && (values.any { translucent(it.second) } ||
+        (clock.needsBase && fallback != null && translucent(fallback)))
     var parts: List<String>? = null
     val frames =
         values.map { (time, raw) ->
             if (time !in 0f..1f || raw.length > 1024) return null
-            val value = if (path || trustedMotion) raw else normalizeValue(property, raw) ?: return null
+            val value = when {
+                path || trustedMotion -> raw
+                keywords != null -> keywords.indexOf(raw).takeIf { it >= 0 }?.toString() ?: return null
+                else -> normalizeValue(property, raw, alpha) ?: return null
+            }
             val parsed = numericValue(value) ?: return null
             if (parts != null && parts != parsed.parts) return null
             parts = parsed.parts
@@ -333,13 +372,15 @@ internal fun compileTrack(
         if (!clock.needsBase && lower == null) null
         else if (hasImplicitIdentity) transformIdentity(literals)
         else fallback?.let {
-            val value = if (path) normalizedBase else normalizeValue(property, it)
+            val value = if (path) normalizedBase else if (keywords == null) normalizeValue(property, it, alpha) else null
             value?.let(::numericValue)?.takeIf { it.parts == literals }?.numbers
         }
     return SvgTrack(
         clock, literals, timed, property in colors, base,
         fallback?.takeIf { base == null && clock.needsBase }?.let(::escapeAttribute),
-        calculation == SvgCalculation.Discrete, easings, path, lower,
+        keywords != null || calculation == SvgCalculation.Discrete, easings, path, lower, keywords,
+        if (path) svgMorphFlagIndices(values.first().second) else emptySet(),
+        distance, trustedMotion && lower != null,
     )
 }
 

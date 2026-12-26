@@ -64,15 +64,7 @@ internal fun nativeSvgMotion(
             animation.attr("calcMode") !in setOf("", "linear")
     )
         return null
-    val duration = animation.attr("dur")
-    val millis =
-        when {
-                duration.endsWith("ms") -> duration.dropLast(2).toDoubleOrNull()
-                duration.endsWith("s") -> duration.dropLast(1).toDoubleOrNull()?.times(1000)
-                else -> null
-            }
-            ?.takeIf { it in 16.0..86_400_000.0 }
-            ?.toLong() ?: return null
+    val millis = animation.attr("dur").svgSmilMillis()?.takeIf { it in 16..86_400_000 } ?: return null
     fun numbers(name: String) =
         animation.attr(name).trim().split(separator).map {
             it.toFloatOrNull()?.takeIf(Float::isFinite)
@@ -83,6 +75,7 @@ internal fun nativeSvgMotion(
     val attribute = animation.attr("attributeName")
     if (animation.normalName() == "animatetransform") {
         if (attribute != "transform" || from.first() != 0f) return null
+        if (!layer.fitsSourceBitmap(box, animation)) return null
         return when (animation.attr("type")) {
             "rotate" -> {
                 if (from.size != 3 || from.drop(1) != to.drop(1)) return null
@@ -118,6 +111,24 @@ internal fun nativeSvgMotion(
     return if (attribute == "x") SvgMotion(millis, dx = (b - a) / length)
     else SvgMotion(millis, dy = (b - a) / length)
 }
+
+// Rasterizing before a transform permanently loses any pixels outside the original viewport.
+// Let the scene renderer handle paths, transforms and effects without a simple bounding box.
+private fun Element.fitsSourceBitmap(box: SvgViewBox, animation: Element): Boolean {
+    if (attributes().any { it.key in bitmapEffects }) return false
+    fun n(key: String) = attr(key).ifEmpty { "0" }.removeSuffix("px").toFloatOrNull()
+    if (normalName() == "g") return children().all { it === animation || it.fitsSourceBitmap(box, animation) }
+    val circle = normalName() == "circle"
+    if (!circle && normalName() != "ellipse" && normalName() != "rect") return false
+    val rect = normalName() == "rect"
+    val w = if (rect) n("width") ?: return false else 2 * (n(if (circle) "r" else "rx") ?: return false)
+    val h = if (rect) n("height") ?: return false else 2 * (n(if (circle) "r" else "ry") ?: return false)
+    val x = if (rect) n("x") ?: return false else (n("cx") ?: return false) - w / 2
+    val y = if (rect) n("y") ?: return false else (n("cy") ?: return false) - h / 2
+    return w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= box.width && y + h <= box.height
+}
+
+private val bitmapEffects = setOf("transform", "transform-origin", "transform-box", "filter", "stroke", "clip-path", "mask")
 
 private val staticTags =
     setOf("rect", "circle", "ellipse", "path", "g", "polygon", "polyline", "line")

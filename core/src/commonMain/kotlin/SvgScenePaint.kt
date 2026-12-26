@@ -54,12 +54,8 @@ internal fun Element.sceneGradient(): SvgGradient? {
         val offset = stop.number("offset")?.takeIf { it in 0f..1f } ?: return null
         if (stops.isNotEmpty() && offset <= stops.last()) return null
         val alpha = stop.number("stop-opacity", 1f)?.takeIf { it in 0f..1f } ?: return null
-        val fill = stop.attr("stop-color").ifEmpty { "#000000" }
-        if (!fill.startsWith('#') || (fill.length != 4 && fill.length != 7)) return null
-        val hex = fill.drop(1)
-        if (hex.any { it.digitToIntOrNull(16) == null }) return null
-        val rgb = if (hex.length == 6) hex else hex.map { "$it$it" }.joinToString("")
-        colors += rgb.toInt(16) or ((alpha * 255).roundToInt() shl 24)
+        val paint = parseSvgColor(stop.attr("stop-color").ifEmpty { "black" }) ?: return null
+        colors += (paint and 0xffffff) or (((paint ushr 24) * alpha).roundToInt() shl 24)
         stops += offset
     }
     return SvgGradient(radial, coords.requireNoNulls(), colors, stops)

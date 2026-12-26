@@ -105,21 +105,7 @@ internal fun nativeSvgSnapshot(root: Element): String {
             "animate",
             "animatetransform",
             "animatemotion",
-            "set" -> {
-                val name = element.attr("attributeName")
-                val end =
-                    element.attr("to").ifBlank {
-                        element.attr("values").substringAfterLast(';').trim()
-                    }
-                if (
-                    name in finalProperties &&
-                        end.isNotEmpty() &&
-                        element.attr("repeatCount") != "indefinite" &&
-                        element.attr("fill") == "freeze"
-                )
-                    element.parent()?.attr(name, end)
-                element.remove()
-            }
+            "set" -> element.remove()
             "foreignobject" -> {
                 element.getElementsByTag("style").remove()
                 val text = element.text().trim().take(1024)

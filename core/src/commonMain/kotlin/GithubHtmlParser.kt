@@ -698,7 +698,7 @@ internal fun cleanStyle(raw: String, svg: Boolean = false, keyframe: Boolean = f
             val customProperty = svg && name.matches(CssCustomPropertyName)
             val allowed =
                 customProperty ||
-                    if (keyframe) name in SvgAnimatableAttributes
+                    if (keyframe) name in SvgAnimatableAttributes || name == "animation-timing-function"
                     else
                         name in AllowedStyleProperties ||
                             (svg &&
@@ -729,6 +729,13 @@ private val UnsafePresentationSyntax =
 /** Both inline HTML SVGs and standalone SVGs use this attribute and security policy. */
 internal fun sanitizeSvgAttributes(element: Element, allowSvgImages: Boolean = true) {
     val tag = element.normalName()
+    // Stripping only a rejected href would silently retarget an animation to its parent.
+    if (isSvgAnimationElement(tag) && element.attributes().any {
+            (it.key.equals("href", true) || it.key.equals("xlink:href", true)) && !it.value.matches(SvgFragment)
+        }) {
+        element.remove()
+        return
+    }
     element.tagName(SvgTags[tag] ?: tag)
     element.attributes().asList().forEach { attribute ->
         val name = attribute.key.lowercase()
@@ -1091,6 +1098,7 @@ private val SvgAnimatableAttributes =
         "background-color",
         "background-position",
         "visibility",
+        "display",
         "transform-origin",
         "scale",
         "translate",

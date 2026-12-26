@@ -9,27 +9,29 @@ package moe.yumeyuka.markdown.core
 
 import com.fleeksoft.ksoup.nodes.Element
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 private const val MaxPathValueLength = 1024
 private const val MaxPathFrames = 128
 private const val MaxPathNumbers = 64
 private const val MaxPathCommands = 64
+private const val MotionLengthSteps = 64
 private const val MaxPathNumber = 1e7
 private const val MaxMotionReferenceNodes = 1024
 private val pathNumber = Regex("""[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?""")
 private val motionFragment = Regex("#[-A-Za-z0-9_.:]{1,127}")
+private val motionCoordinates = Regex("""[,\s]+""")
 
-/** A single drawable contour, sampled at approximately constant speed in its local coordinates. */
+/** Sample drawable contours at approximately constant speed in their local coordinates. */
 internal fun compileSvgMotionPath(node: Element): List<Pair<Float, String>>? {
     if (
-        node.attr("calcMode") !in listOf("", "paced") ||
-            node.hasAttr("keyPoints") ||
-            node.hasAttr("keyTimes") ||
-            node.hasAttr("keySplines") ||
-            node.hasAttr("href") ||
-            node.hasAttr("xlink:href") ||
+        node.attr("calcMode") !in listOf("", "paced", "linear", "spline", "discrete") ||
             node.attr("accumulate") !in listOf("", "none") ||
             node.attr("additive") !in listOf("", "replace")
     ) return null
@@ -47,25 +49,43 @@ internal fun compileSvgMotionPath(node: Element): List<Pair<Float, String>>? {
     val commands = PathReader(motionPathData(node) ?: return null).parse(motion = true) ?: return null
     val segments = ArrayList<MotionSegment>(commands.size - 1)
     var point = commands.first().end()
-    val start = point
+    var contourStart = point
+    var firstDrawableStart: PathPoint? = null
     var curveCount = 0
     var curveWeight = 0.0
+    var seams = 0
     for (index in 1..commands.lastIndex) {
         val command = commands[index]
-        val end = if (command.kind == 'Z') start else command.end()
-        val segment = MotionSegment(point, end, command)
+        if (command.kind == 'M') {
+            point = command.end()
+            contourStart = point
+            continue
+        }
+        val end = if (command.kind == 'Z') contourStart else command.end()
+        if (firstDrawableStart == null) firstDrawableStart = point
+        val arc =
+            if (command.kind == 'A' && point != end && command.args[0] != 0.0 && command.args[1] != 0.0)
+                MotionArc.create(point, end, command.args) ?: return null
+            else null
+        val segment = MotionSegment(point, end, command, arc)
         point = end
-        if (segment.weight == 0.0) continue
+        if (!segment.length.isFinite()) return null
+        if (segment.length == 0.0) continue
+        val previous = segments.lastOrNull()
+        if (previous != null && (auto || previous.end != segment.start)) seams++
         segments.add(segment)
         if (segment.curved) {
             curveCount++
-            curveWeight += segment.weight
+            curveWeight += segment.length
+            if (!curveWeight.isFinite()) return null
         }
     }
-    if (segments.isEmpty()) return null
+    if (segments.isEmpty()) {
+        val transform = motionTransform(firstDrawableStart ?: point, angle)
+        return listOf(0f to transform, 1f to transform)
+    }
 
-    // Reserve endpoints, curve interiors, and one frame for each possible change of tangent.
-    val seams = if (auto) segments.lastIndex else 0
+    // Reserve curve interiors and a frame for each possible jump in position or tangent.
     val extra = MaxPathFrames - 1 - segments.size - 2 * curveCount - seams
     if (extra < 0) return null
     val samples = ArrayList<MotionSample>(MaxPathFrames)
@@ -73,50 +93,46 @@ internal fun compileSvgMotionPath(node: Element): List<Pair<Float, String>>? {
     var lastAngle = angle
     for (segment in segments) {
         val steps =
-            if (segment.curved) 3 + (extra * segment.weight / curveWeight).toInt().coerceAtMost(29)
+            if (segment.curved) 3 + (segment.length / curveWeight * extra).toInt().coerceAtMost(29)
             else 1
         var previous = segment.start
-        if (samples.isEmpty() || auto) {
+        if (samples.isEmpty() || auto || previous != samples.last().point) {
             val heading = if (auto) unwrapAngle(segment.heading(0.0) + angle, lastAngle) else angle
-            if (samples.isEmpty() || heading != lastAngle) {
+            if (samples.isEmpty() || heading != lastAngle || previous != samples.last().point) {
                 samples.add(MotionSample(distance, previous, heading))
                 lastAngle = heading
             }
         }
         for (step in 1..steps) {
-            val t = step.toDouble() / steps
+            val localDistance = if (step == steps) segment.length else segment.length * step / steps
+            val t = if (step == steps) 1.0 else segment.parameterAt(localDistance)
             val next = if (step == steps) segment.end else segment.at(t)
-            val length = if (segment.curved) previous.distanceTo(next) else segment.weight
-            if (length != 0.0) {
-                distance += length
-                if (auto && segment.curved) {
-                    lastAngle = unwrapAngle(segment.heading(t, previous, next) + angle, lastAngle)
-                }
-                samples.add(MotionSample(distance, next, lastAngle))
-            }
+            if (auto && segment.curved) lastAngle = unwrapAngle(segment.heading(t, previous, next) + angle, lastAngle)
+            samples.add(MotionSample(distance + localDistance, next, lastAngle))
             previous = next
         }
+        distance += segment.length
     }
-    if (distance == 0.0) return null
 
     val frames = ArrayList<Pair<Float, String>>(samples.size)
     for ((index, sample) in samples.withIndex()) {
         var time = (sample.distance / distance).toFloat()
         if (index != 0 && sample.distance == samples[index - 1].distance && time < 1f) {
-            // Preserve the incoming tangent through the corner; switch to the outgoing tangent
-            // at the next representable time instead of rotating along an entire straight edge.
-            time = Float.fromBits(time.toBits() + 1)
+            // Chrome keeps the incoming position and tangent at the boundary itself. Switch on
+            // the next representable time rather than interpolating across a gap or a corner.
+            val nextTime = samples.getOrNull(index + 1)?.let { (it.distance / distance).toFloat() } ?: 1f
+            time = minOf(Float.fromBits(time.toBits() + 1), nextTime)
         }
-        if (
-            index != samples.lastIndex && (time >= 1f || time <= (frames.lastOrNull()?.first ?: -1f))
-        ) continue
-        val (x, y) = sample.point
-        frames.add(time to "translate(${pathLiteral(x)} ${pathLiteral(y)}) rotate(${pathLiteral(sample.angle)})")
+        if (!boundedPathNumber(sample.point.x) || !boundedPathNumber(sample.point.y)) return null
+        frames.add(time to motionTransform(sample.point, sample.angle))
     }
     return frames
 }
 
-/** Canonicalize relative coordinates and separators without interpolating path command letters or arc flags. */
+private fun motionTransform(point: PathPoint, angle: Double): String =
+    "translate(${pathLiteral(point.x)} ${pathLiteral(point.y)}) rotate(${pathLiteral(angle)})"
+
+/** Canonicalize relative coordinates and separators while keeping arc flags integral. */
 internal fun normalizeSvgMorph(values: List<String>): List<String>? {
     if (values.size !in 2..MaxPathFrames) return null
     val first = PathReader(values.first()).parse(motion = false) ?: return null
@@ -133,7 +149,6 @@ internal fun normalizeSvgMorph(values: List<String>): List<String>? {
                 for ((j, value) in command.args.withIndex()) {
                     append(' ')
                     if (command.kind == 'A' && j in 3..4) {
-                        if (value != base.args[j]) return null
                         append(value.toInt())
                     } else {
                         append(pathLiteral(value))
@@ -141,6 +156,26 @@ internal fun normalizeSvgMorph(values: List<String>): List<String>? {
                 }
             }
         }.takeIf { it.length <= MaxPathValueLength } ?: return null
+    }
+}
+
+/** Numeric slots for the arc flags of a path emitted by [normalizeSvgMorph]. */
+internal fun svgMorphFlagIndices(normalized: String): Set<Int> {
+    if ('A' !in normalized) return emptySet()
+    return buildSet {
+        var index = 0
+        var arg = 0
+        var arc = false
+        for (token in normalized.split(' ')) {
+            if (token[0] in 'A'..'Z') {
+                arc = token[0] == 'A'
+                arg = 0
+            } else {
+                if (arc && arg in 3..4) add(index)
+                index++
+                arg++
+            }
+        }
     }
 }
 
@@ -173,7 +208,6 @@ private class PathReader(private val path: String) {
             val command = if (explicit) path[cursor++] else repeat ?: return null
             val kind = command.uppercaseChar()
             if (commands.isEmpty() && kind != 'M') return null
-            if (motion && (kind in "AST" || (kind == 'M' && commands.isNotEmpty()))) return null
             val arity = when (kind) {
                 'M', 'L', 'T' -> 2
                 'H', 'V' -> 1
@@ -201,13 +235,28 @@ private class PathReader(private val path: String) {
                         args[1] = if (relative) y + value else value
                     }
                     'A' -> {
-                        if (i < 2 && value < 0.0) return null
-                        args[i] = if (relative && i >= 5) value + (if (i == 5) x else y) else value
+                        if (!motion && i < 2 && value < 0.0) return null
+                        args[i] = when {
+                            motion && i < 2 -> abs(value)
+                            relative && i >= 5 -> value + (if (i == 5) x else y)
+                            else -> value
+                        }
                     }
                     else -> args[i] = if (relative) value + (if (i % 2 == 0) x else y) else value
                 }
             }
             if (args.any { !boundedPathNumber(it) }) return null
+            val canonical = when {
+                kind == 'H' || kind == 'V' -> PathCommand('L', args)
+                motion && (kind == 'S' || kind == 'T') -> {
+                    val curve = if (kind == 'S') 'C' else 'Q'
+                    val previous = commands.last().takeIf { it.kind == curve }
+                    val controlX = previous?.args?.let { 2 * x - it[it.size - 4] } ?: x
+                    val controlY = previous?.args?.let { 2 * y - it[it.size - 3] } ?: y
+                    PathCommand(curve, doubleArrayOf(controlX, controlY, *args))
+                }
+                else -> PathCommand(kind, args)
+            }
             if (kind == 'Z') {
                 x = startX
                 y = startY
@@ -219,7 +268,7 @@ private class PathReader(private val path: String) {
                     startY = y
                 }
             }
-            commands.add(PathCommand(if (kind == 'H' || kind == 'V') 'L' else kind, args))
+            commands.add(canonical)
             repeat = when (kind) {
                 'M' -> if (relative) 'l' else 'L'
                 'Z' -> null
@@ -251,7 +300,22 @@ private class PathReader(private val path: String) {
 }
 
 private fun motionPathData(node: Element): String? {
-    if (node.childrenSize() == 0) return node.attr("path")
+    if (node.childrenSize() == 0) {
+        if (node.hasAttr("path")) return node.attr("path")
+        fun pair(raw: String): String? {
+            val coords = raw.trim().split(motionCoordinates, limit = 3)
+            if (coords.size != 2 || coords.any { !pathNumber.matches(it) }) return null
+            return "${coords[0]} ${coords[1]}"
+        }
+        if (node.hasAttr("values")) {
+            val points = node.attr("values").trimEnd(';', ' ').split(';', limit = MaxPathCommands + 1)
+            if (points.size !in 2..MaxPathCommands) return null
+            return "M" + points.map { pair(it) ?: return null }.joinToString("L")
+        }
+        val start = pair(node.attr("from").ifBlank { "0 0" }) ?: return null
+        return if (node.hasAttr("to")) "M${start}L${pair(node.attr("to")) ?: return null}"
+            else "M${start}l${pair(node.attr("by")) ?: return null}"
+    }
     if (node.childrenSize() != 1) return null
     val reference = node.child(0)
     if (reference.normalName() != "mpath") return null
@@ -283,17 +347,46 @@ private data class PathPoint(val x: Double, val y: Double) {
     fun distanceTo(other: PathPoint) = hypot(other.x - x, other.y - y)
 }
 
-private class MotionSegment(val start: PathPoint, val end: PathPoint, command: PathCommand) {
+private class MotionSegment(
+    val start: PathPoint,
+    val end: PathPoint,
+    command: PathCommand,
+    private val arc: MotionArc?,
+) {
     private val firstControl = if (command.kind in "CQ") PathPoint(command.args[0], command.args[1]) else null
     private val secondControl = if (command.kind == 'C') PathPoint(command.args[2], command.args[3]) else null
-    val curved = firstControl != null
-    val weight = when {
-        firstControl == null -> start.distanceTo(end)
-        secondControl == null -> start.distanceTo(firstControl) + firstControl.distanceTo(end)
-        else -> start.distanceTo(firstControl) + firstControl.distanceTo(secondControl) + secondControl.distanceTo(end)
+    private val distances =
+        if (arc != null ||
+            (firstControl != null && (start != end || firstControl != start || (secondControl ?: start) != start))
+        ) {
+            val table = DoubleArray(MotionLengthSteps + 1)
+            var previous = start
+            for (i in 1..MotionLengthSteps) {
+                val next = if (i == MotionLengthSteps) end else at(i.toDouble() / MotionLengthSteps)
+                table[i] = table[i - 1] + previous.distanceTo(next)
+                previous = next
+            }
+            table
+        } else null
+    val curved = distances != null
+    val length = distances?.last() ?: start.distanceTo(end)
+
+    fun parameterAt(distance: Double): Double {
+        val table = distances ?: return distance / length
+        if (distance <= 0.0) return 0.0
+        if (distance >= length) return 1.0
+        var lo = 0
+        var hi = table.lastIndex
+        while (hi - lo > 1) {
+            val mid = (lo + hi) ushr 1
+            if (table[mid] <= distance) lo = mid else hi = mid
+        }
+        val f = (distance - table[lo]) / (table[hi] - table[lo])
+        return (lo + f) / MotionLengthSteps
     }
 
     fun at(t: Double): PathPoint {
+        if (arc != null) return arc.at(start, t)
         val first = firstControl ?: return end
         val u = 1 - t
         val second = secondControl ?: return PathPoint(
@@ -307,6 +400,7 @@ private class MotionSegment(val start: PathPoint, val end: PathPoint, command: P
     }
 
     fun heading(t: Double, previous: PathPoint = start, next: PathPoint = start): Double {
+        if (arc != null) return arc.heading(t)
         val first = firstControl ?: return direction(start, end)
         val second = secondControl
         val u = 1 - t
@@ -324,6 +418,67 @@ private class MotionSegment(val start: PathPoint, val end: PathPoint, command: P
     }
 
     private fun direction(from: PathPoint, to: PathPoint) = atan2(to.y - from.y, to.x - from.x) * 180 / PI
+}
+
+private class MotionArc(
+    private val rx: Double,
+    private val ry: Double,
+    private val cosPhi: Double,
+    private val sinPhi: Double,
+    private val cosStart: Double,
+    private val sinStart: Double,
+    private val sweep: Double,
+) {
+    fun at(start: PathPoint, t: Double): PathPoint {
+        val theta = sweep * t
+        // Compute the offset from the start directly: a shallow arc may be much smaller
+        // than its radius, so subtracting two ellipse points would lose precision.
+        val sinHalf = sin(theta / 2)
+        val cosMinusOne = -2 * sinHalf * sinHalf
+        val sinTheta = sin(theta)
+        val x = rx * (cosStart * cosMinusOne - sinStart * sinTheta)
+        val y = ry * (sinStart * cosMinusOne + cosStart * sinTheta)
+        return PathPoint(start.x + (cosPhi * x - sinPhi * y), start.y + (sinPhi * x + cosPhi * y))
+    }
+
+    fun heading(t: Double): Double {
+        val theta = sweep * t
+        val c = cos(theta)
+        val s = sin(theta)
+        val sign = if (sweep < 0.0) -1 else 1
+        val x = -sign * rx * (sinStart * c + cosStart * s)
+        val y = sign * ry * (cosStart * c - sinStart * s)
+        return atan2(sinPhi * x + cosPhi * y, cosPhi * x - sinPhi * y) * 180 / PI
+    }
+
+    companion object {
+        fun create(start: PathPoint, end: PathPoint, args: DoubleArray): MotionArc? {
+            val phi = (args[2] % 360) * PI / 180
+            val c = cos(phi)
+            val s = sin(phi)
+            val dx = (start.x - end.x) / 2
+            val dy = (start.y - end.y) / 2
+            val x = (c * dx + s * dy) / args[0]
+            val y = (c * dy - s * dx) / args[1]
+            val scale = hypot(x, y)
+            if (!scale.isFinite() || scale == 0.0) return null
+            // In unit ellipse space, scale is half the chord length. If it exceeds one,
+            // enlarge both radii proportionally so the chord becomes a diameter.
+            val radiusScale = maxOf(1.0, scale)
+            val rx = args[0] * radiusScale
+            val ry = args[1] * radiusScale
+            if (!rx.isFinite() || !ry.isFinite()) return null
+            val chord = minOf(1.0, scale)
+            val large = args[3] == 1.0
+            val forward = args[4] == 1.0
+            val height = sqrt((1 - chord) * (1 + chord)) * if (large == forward) -1 else 1
+            val ux = x / scale
+            val uy = y / scale
+            val small = 2 * asin(chord)
+            val sweep = (if (large) 2 * PI - small else small) * if (forward) 1 else -1
+            return MotionArc(rx, ry, c, s, ux * chord - uy * height, uy * chord + ux * height, sweep)
+        }
+    }
 }
 
 private data class MotionSample(val distance: Double, val point: PathPoint, val angle: Double)

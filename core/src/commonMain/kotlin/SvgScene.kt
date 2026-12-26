@@ -80,6 +80,7 @@ private val sceneProperties =
 internal fun compileSvgScene(
     root: Element,
     tracks: Map<Element, Map<String, SvgTrack>>,
+    resolvedOrigins: Set<Element>,
 ): SvgScene? {
     if (tracks.isEmpty() || tracks.values.any { !sceneProperties.containsAll(it.keys) }) return null
     // Percentage tracks need the full SVG coordinate context.
@@ -165,6 +166,10 @@ internal fun compileSvgScene(
         if (node.id().isNotEmpty()) rules["#${node.id()}"]?.let(attrs::putAll)
         attrs.remove("style")?.let { attrs.putAll(it.properties()) }
         val curves = animated[node].orEmpty()
+        if (node in resolvedOrigins) {
+            attrs.remove("transform-origin")
+            attrs.remove("transform-box")
+        }
         if (curves.isNotEmpty()) bound++
         clipRadii[node]?.let { attrs["clip-radius"] = it }
         if ("stroke-dashoffset" in curves && tag !in listOf("circle", "path")) return null

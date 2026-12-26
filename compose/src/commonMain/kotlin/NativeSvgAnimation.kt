@@ -11,9 +11,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.Color
@@ -26,10 +28,20 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.UnplacedAwareModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -48,6 +60,8 @@ import moe.yumeyuka.markdown.core.SvgViewBox
  */
 @Stable
 internal class NativeSvgAnimationClock(private val scope: CoroutineScope) {
+    // Retain a position only while this document node has a mounted presentation.
+    val positions = mutableMapOf<Pair<String, String>, SvgPlaybackPosition>()
     private var subscribers = 0
     private var ticker: Job? = null
     var timeMillis by mutableLongStateOf(0L)
@@ -78,10 +92,93 @@ internal class NativeSvgAnimationClock(private val scope: CoroutineScope) {
 internal val LocalNativeSvgAnimationClock =
     staticCompositionLocalOf<NativeSvgAnimationClock?> { null }
 
+internal class SvgPlaybackPosition {
+    var elapsed by mutableLongStateOf(0L)
+    var owners = 0
+}
+
+internal val LocalSvgPlaybackPosition = staticCompositionLocalOf<SvgPlaybackPosition?> { null }
+
 @Composable
 internal fun rememberNativeSvgAnimationClock(): NativeSvgAnimationClock {
     val scope = rememberCoroutineScope()
     return remember(scope) { NativeSvgAnimationClock(scope) }
+}
+
+@Composable
+internal fun svgMotionEnabled(): Boolean =
+    (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
+
+internal fun Modifier.onSvgVisibilityChanged(onVisible: (Boolean) -> Unit): Modifier =
+    this then SvgVisibilityElement(onVisible)
+
+private data class SvgVisibilityElement(val onVisible: (Boolean) -> Unit) : ModifierNodeElement<SvgVisibilityNode>() {
+    override fun create() = SvgVisibilityNode(onVisible)
+    override fun update(node: SvgVisibilityNode) {
+        node.onVisible = onVisible
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "svgVisibility"
+    }
+}
+
+private class SvgVisibilityNode(var onVisible: (Boolean) -> Unit) :
+    Modifier.Node(), GlobalPositionAwareModifierNode, UnplacedAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        onVisible(!coordinates.boundsInWindow().isEmpty)
+    }
+
+    // A lazy/precomposed child can stop being placed without leaving composition.
+    override fun onUnplaced() = onVisible(false)
+    override fun onReset() = onVisible(false)
+    override fun onDetach() = onVisible(false)
+}
+
+// Modifier.aspectRatio can remeasure a fixed-size host with a larger, overflowing child.
+// Obey both layout axes and fit the intrinsic viewport inside the measured bounds at draw time.
+internal fun Modifier.svgIntrinsicSize(dimensions: Pair<Float, Float>): Modifier = layout { measurable, constraints ->
+    val width = dimensions.first.toDouble()
+    val height = dimensions.second.toDouble()
+    val scale = when {
+        constraints.hasBoundedWidth && constraints.hasBoundedHeight ->
+            minOf(constraints.maxWidth / width, constraints.maxHeight / height)
+        constraints.hasBoundedWidth -> constraints.maxWidth / width
+        constraints.hasBoundedHeight -> constraints.maxHeight / height
+        else -> density.toDouble()
+    }
+    val w = constraints.constrainWidth((width * scale).roundToInt())
+    val h = constraints.constrainHeight((height * scale).roundToInt())
+    val fixed = if (constraints.hasBoundedHeight && !constraints.hasBoundedWidth)
+        Constraints.fitPrioritizingHeight(w, w, h, h) else Constraints.fitPrioritizingWidth(w, w, h, h)
+    val child = measurable.measure(fixed)
+    layout(child.width, child.height) { child.place(0, 0) }
+}
+
+internal inline fun DrawScope.withSvgViewport(width: Float, height: Float, draw: (GraphicsCanvas) -> Unit) {
+    val canvas = drawContext.canvas
+    canvas.save()
+    val scale = minOf(size.width / width, size.height / height)
+    canvas.translate((size.width - width * scale) / 2, (size.height - height * scale) / 2)
+    canvas.scale(scale, scale)
+    canvas.clipRect(0f, 0f, width, height)
+    draw(canvas)
+    canvas.restore()
+}
+
+internal inline fun withSvgViewBox(
+    canvas: GraphicsCanvas,
+    width: Float,
+    height: Float,
+    box: SvgViewBox,
+    draw: () -> Unit,
+) {
+    canvas.save()
+    val scale = minOf(width / box.width, height / box.height)
+    canvas.translate((width - box.width * scale) / 2, (height - box.height * scale) / 2)
+    canvas.scale(scale, scale)
+    canvas.translate(-box.x, -box.y)
+    draw()
+    canvas.restore()
 }
 
 /**
@@ -91,18 +188,21 @@ internal fun rememberNativeSvgAnimationClock(): NativeSvgAnimationClock {
 @Composable
 fun rememberNativeSvgElapsed(playing: Boolean): () -> Long {
     val clock = LocalNativeSvgAnimationClock.current ?: rememberNativeSvgAnimationClock()
-    var paused by remember(clock) { mutableLongStateOf(0L) }
+    val position = LocalSvgPlaybackPosition.current ?: remember(clock) { SvgPlaybackPosition() }
     var start by remember(clock) { mutableLongStateOf(0L) }
-    DisposableEffect(clock, playing) {
+    var running by remember(clock) { mutableStateOf(false) }
+    DisposableEffect(clock, position, playing) {
         if (!playing) return@DisposableEffect onDispose {}
-        start = clock.timeMillis - paused
+        start = clock.timeMillis - position.elapsed
+        running = true
         val subscription = clock.subscribe()
         onDispose {
-            paused = clock.timeMillis - start
+            position.elapsed = clock.timeMillis - start
+            running = false
             subscription.close()
         }
     }
-    return remember(clock, playing) { { if (playing) clock.timeMillis - start else paused } }
+    return remember(clock, position) { { if (running) clock.timeMillis - start else position.elapsed } }
 }
 
 @Composable
@@ -121,6 +221,16 @@ fun NativeSvgMotion(
     motion: SvgMotion,
     active: Boolean,
     modifier: Modifier = Modifier,
+) = NativeSvgMotion(bitmap, alt, motion, active, modifier, bitmap.width.toFloat() / bitmap.height)
+
+@Composable
+internal fun NativeSvgMotion(
+    bitmap: ImageBitmap,
+    alt: String?,
+    motion: SvgMotion,
+    active: Boolean,
+    modifier: Modifier,
+    aspectRatio: Float,
 ) {
     var visible by remember { mutableStateOf(false) }
     val motionEnabled = svgMotionEnabled()
@@ -128,14 +238,14 @@ fun NativeSvgMotion(
         rememberSvgPhase(motion.durationMillis, active && motionEnabled, visible)
     }
     Box(
-        modifier.clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
+        modifier.clipToBounds().onSvgVisibilityChanged { visible = it },
         contentAlignment = Alignment.Center,
     ) {
-        Image(
-            bitmap,
-            alt,
-            Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height)
-                .then(
+        Box(Modifier.aspectRatio(aspectRatio).clipToBounds()) {
+            Image(
+                bitmap,
+                alt,
+                Modifier.fillMaxSize().then(
                     if (motionEnabled) {
                         Modifier.graphicsLayer {
                             val t = phase()
@@ -147,7 +257,9 @@ fun NativeSvgMotion(
                         }
                     } else Modifier
                 ),
-        )
+                contentScale = ContentScale.FillBounds,
+            )
+        }
     }
 }
 
@@ -158,6 +270,15 @@ fun NativeSvgRectAnimation(
     alt: String?,
     active: Boolean,
     modifier: Modifier = Modifier,
+) = NativeSvgRectAnimation(animation, alt, active, modifier, animation.viewport.width to animation.viewport.height)
+
+@Composable
+internal fun NativeSvgRectAnimation(
+    animation: SvgRectAnimation,
+    alt: String?,
+    active: Boolean,
+    modifier: Modifier,
+    dimensions: Pair<Float, Float>,
 ) {
     var visible by remember { mutableStateOf(false) }
     val motionEnabled = svgMotionEnabled()
@@ -169,22 +290,16 @@ fun NativeSvgRectAnimation(
     DisposableEffect(grid) { onDispose(grid::close) }
     Canvas(
         modifier
-            .aspectRatio(box.width / box.height)
+            .svgIntrinsicSize(dimensions)
             .clipToBounds()
-            .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+            .onSvgVisibilityChanged { visible = it }
             .semantics { if (alt != null) contentDescription = alt },
     ) {
-        val scale = minOf(size.width / box.width, size.height / box.height)
-        val canvas = drawContext.canvas
-        canvas.save()
-        canvas.translate(
-            (size.width - box.width * scale) / 2,
-            (size.height - box.height * scale) / 2,
-        )
-        canvas.scale(scale, scale)
-        canvas.translate(-box.x, -box.y)
-        if (motionEnabled) grid.draw(canvas, phase()) else grid.drawStatic(canvas)
-        canvas.restore()
+        withSvgViewport(dimensions.first, dimensions.second) { canvas ->
+            withSvgViewBox(canvas, dimensions.first, dimensions.second, box) {
+                if (motionEnabled) grid.draw(canvas, phase()) else grid.drawStatic(canvas)
+            }
+        }
     }
 }
 
@@ -462,6 +577,15 @@ fun NativeSvgTyping(
     alt: String?,
     active: Boolean,
     modifier: Modifier = Modifier,
+) = NativeSvgTyping(typing, alt, active, modifier, typing.viewport.width to typing.viewport.height)
+
+@Composable
+internal fun NativeSvgTyping(
+    typing: SvgTyping,
+    alt: String?,
+    active: Boolean,
+    modifier: Modifier,
+    dimensions: Pair<Float, Float>,
 ) {
     var visible by remember { mutableStateOf(false) }
     val motionEnabled = svgMotionEnabled()
@@ -472,9 +596,9 @@ fun NativeSvgTyping(
     val painter = rememberSvgTypingPainter(typing.lines.size)
     Canvas(
         modifier
-            .aspectRatio(box.width / box.height)
+            .svgIntrinsicSize(dimensions)
             .clipToBounds()
-            .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+            .onSvgVisibilityChanged { visible = it }
             .semantics { contentDescription = alt ?: typing.lines.first().text },
     ) {
         val time = if (motionEnabled) phase() * typing.lines.size else 0f
@@ -489,11 +613,13 @@ fun NativeSvgTyping(
                 else -> (1f - t) / (1f - line.erase)
             }
         if (fraction <= 0f) return@Canvas
-        val scale = minOf(size.width / box.width, size.height / box.height)
+        val viewportScale = minOf(size.width / dimensions.first, size.height / dimensions.second)
+        val scale = viewportScale * minOf(dimensions.first / box.width, dimensions.second / box.height)
         val width = box.width * scale
         val start = (size.width - width) / 2
-        val centerY = (size.height - box.height * scale) / 2 + line.y * scale
-        clipRect(start, 0f, start + width * fraction, size.height) {
+        val centerY = (size.height - box.height * scale) / 2 + (line.y - box.y) * scale
+        val top = (size.height - dimensions.second * viewportScale) / 2
+        clipRect(start, top, start + width * fraction, size.height - top) {
             painter.draw(this, line, scale, start, width, centerY)
         }
     }

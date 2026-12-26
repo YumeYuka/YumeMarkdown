@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import moe.yumeyuka.markdown.core.SvgGradient
+import moe.yumeyuka.markdown.core.parseSvgColor
 import kotlin.math.roundToInt
 
 internal class SvgSceneShaders(private val gradients: Map<String, SvgGradient>) {
@@ -71,7 +72,7 @@ internal class SvgScenePaint(
         if (gradient) {
             if (previousAlpha != opacity) paint.alpha = opacity
         } else {
-            val c = tint?.values?.let { rgb(it[0], it[1], it[2]) } ?: color
+            val c = tint?.values?.let { rgb(it[0], it[1], it[2], it.getOrElse(3) { 1f }) } ?: color
             if (previousColor != c || previousAlpha != opacity) {
                 paint.color = c.copy(alpha = c.alpha * opacity)
                 previousColor = c
@@ -103,7 +104,7 @@ private val gradientReference = Regex("""url\(\s*#([\w.:-]+)\s*\)""")
 internal fun prepareSvgScenePaint(input: SvgSceneInput, shaders: SvgSceneShaders, stroke: Boolean): SvgScenePaint? {
     val key = if (stroke) "stroke" else "fill"
     val tint = input.sample(key)
-    if (tint != null) require(tint.color && tint.values.size == 3)
+    if (tint != null) require(tint.color && tint.values.size in 3..4)
     val value = input.attrs[key]?.trim() ?: if (stroke) "none" else "black"
     val opacity = input.number("$key-opacity", 1f, opacity = true)
     val width = if (stroke) input.number("stroke-width", 1f) else null
@@ -111,7 +112,7 @@ internal fun prepareSvgScenePaint(input: SvgSceneInput, shaders: SvgSceneShaders
     if (!stroke && input.tag == "line" || tint == null && value == "none") return null
     val gradient = if (tint == null) gradientReference.matchEntire(value)?.let { shaders.get(it.groupValues[1]) } else null
     require(gradient == null || !stroke && input.tag != "text")
-    val color = gradient?.color ?: if (tint == null) parseSvgSceneColor(value) else Color.Black
+    val color = gradient?.color ?: if (tint == null) Color(requireNotNull(parseSvgColor(value))) else Color.Black
     val paint = Paint().apply {
         isAntiAlias = true
         shader = gradient?.shader
@@ -145,44 +146,6 @@ private fun prepareDash(input: SvgSceneInput): SvgSceneDash? {
     if (values.all { it == 0f }) return null
     val intervals = if (values.size % 2 == 0) values else values + values
     return SvgSceneDash(intervals, offset)
-}
-
-private val cssColors = mapOf(
-    "black" to 0x000000, "white" to 0xffffff, "red" to 0xff0000, "green" to 0x008000,
-    "blue" to 0x0000ff, "yellow" to 0xffff00, "cyan" to 0x00ffff, "aqua" to 0x00ffff,
-    "magenta" to 0xff00ff, "fuchsia" to 0xff00ff, "lime" to 0x00ff00, "maroon" to 0x800000,
-    "navy" to 0x000080, "olive" to 0x808000, "purple" to 0x800080, "silver" to 0xc0c0c0,
-    "teal" to 0x008080, "gray" to 0x808080, "grey" to 0x808080, "darkgray" to 0xa9a9a9,
-    "darkgrey" to 0xa9a9a9, "lightgray" to 0xd3d3d3, "lightgrey" to 0xd3d3d3,
-)
-private val rgbFunction = Regex("""rgba?\(([^()]*)\)""")
-private val rgbSeparator = Regex("""[\s,]+""")
-
-private fun parseSvgSceneColor(raw: String): Color {
-    val text = raw.lowercase()
-    if (text == "transparent") return Color.Transparent
-    cssColors[text]?.let { return Color(it or 0xff000000.toInt()) }
-    if (text.startsWith('#')) {
-        require(text.length in setOf(4, 5, 7, 9))
-        val n = if (text.length < 6) 1 else 2
-        fun channel(i: Int): Int {
-            val value = text.substring(i, i + n).toInt(16)
-            return if (n == 1) 17 * value else value
-        }
-        val a = if (text.length == 1 + 4 * n) channel(1 + 3 * n) else 255
-        return Color(channel(1), channel(1 + n), channel(1 + 2 * n), a)
-    }
-    val components = rgbFunction.matchEntire(text)?.groupValues?.get(1)?.trim() ?: error("Unsupported SVG color")
-    val sides = components.split('/')
-    require(sides.size <= 2)
-    val values = sides[0].split(rgbSeparator)
-    require(values.size == 3 || values.size == 4 && sides.size == 1)
-    fun channel(raw: String, max: Float): Float =
-        if (raw.endsWith('%')) svgSceneLength(raw.dropLast(1)) / 100f * max else svgSceneLength(raw)
-    return rgb(
-        channel(values[0], 255f), channel(values[1], 255f), channel(values[2], 255f),
-        (values.getOrNull(3) ?: sides.getOrNull(1)?.trim())?.let { channel(it, 1f) } ?: 1f,
-    )
 }
 
 private fun rgb(r: Float, g: Float, b: Float, a: Float = 1f) = Color(

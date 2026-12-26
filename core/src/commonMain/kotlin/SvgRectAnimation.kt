@@ -79,23 +79,7 @@ private fun color(value: String, vars: Map<String, String>): Int? {
         if (value.startsWith("var(") && value.endsWith(')'))
             vars[value.substring(4, value.lastIndex)] ?: return null
         else value
-    return when (raw.lowercase()) {
-        "purple" -> 0xff800080.toInt()
-        "white" -> -1
-        "black" -> 0xff000000.toInt()
-        "transparent",
-        "none" -> 0
-        else -> {
-            if (!raw.startsWith('#')) return null
-            val hex = raw.drop(1)
-            val rgba = hex.toUIntOrNull(16)?.toInt() ?: return null
-            when (hex.length) {
-                6 -> rgba or 0xff000000.toInt()
-                8 -> rgba.rotateRight(8)
-                else -> null
-            }
-        }
-    }
+    return if (raw == "none") 0 else parseSvgColor(raw)
 }
 
 private data class RectTransform(
