@@ -11,7 +11,7 @@
 
 ## 支持平台
 
-![Android API 33+](https://img.shields.io/badge/Android-API_33%2B-3DDC84?logo=android&logoColor=white)
+![Android API 24+](https://img.shields.io/badge/Android-API_24%2B-3DDC84?logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
 ![桌面 JVM](https://img.shields.io/badge/Desktop-JVM-007396?logo=openjdk&logoColor=white)
 ![Web Wasm](https://img.shields.io/badge/Web-Wasm-654FF0?logo=webassembly&logoColor=white)

@@ -15,11 +15,12 @@ import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
 
-private val SaxFactoryLocal: ThreadLocal<SAXParserFactory> = ThreadLocal.withInitial {
-    SAXParserFactory.newInstance().apply {
-        isNamespaceAware = true
-        isValidating = false
-    }
+private val SaxFactoryLocal = object : ThreadLocal<SAXParserFactory>() {
+    override fun initialValue(): SAXParserFactory =
+        SAXParserFactory.newInstance().apply {
+            isNamespaceAware = true
+            isValidating = false
+        }
 }
 
 internal actual fun isWellFormedSvgXml(source: String): Boolean = runCatching {

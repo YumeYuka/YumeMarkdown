@@ -159,6 +159,8 @@ private class Layer(private val layer: SvgLayer, parent: Map<String, String>) {
     private val hole =
         if ("hole-cx" in style)
             Path().apply {
+                // Clip to the exterior of the oval, including on API 24–25 without clipOutPath.
+                fillType = Path.FillType.INVERSE_WINDING
                 val a = number("hole-cx")
                 val b = number("hole-cy")
                 val dx = number("hole-rx")
@@ -239,7 +241,7 @@ private class Layer(private val layer: SvgLayer, parent: Map<String, String>) {
         val save = canvas.save()
         if (transform != null) canvas.concat(transform.update())
         if (layer.tag == "svg") canvas.translate(x, y)
-        if (hole != null) canvas.clipOutPath(hole)
+        if (hole != null) canvas.clipPath(hole)
         curves["clipWidth"]?.let {
             if (clip == null) canvas.clipRect(0f, 0f, it.first, y + h)
             else {

@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RenderNode
 import android.graphics.Typeface
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Canvas
@@ -38,34 +40,35 @@ internal actual fun renderNativeSvg(
 }
 
 internal actual fun createSvgGridDisplay(box: SvgViewBox): SvgGridDisplay? {
-    if (box.width > 2048 || box.height > 2048) return null
-    val display = RenderNode("SVG grid").apply {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || box.width > 2048 || box.height > 2048) return null
+    return RenderNodeGridDisplay(box)
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private class RenderNodeGridDisplay(private val box: SvgViewBox) : SvgGridDisplay {
+    private val display = RenderNode("SVG grid").apply {
         setPosition(0, 0, ceil(box.width).toInt(), ceil(box.height).toInt())
         setUseCompositingLayer(true, null)
     }
-    return object : SvgGridDisplay {
-        override fun draw(canvas: Canvas, dirty: Boolean, record: (Canvas) -> Unit) {
-            val native = canvas.nativeCanvas
-            if (!native.isHardwareAccelerated) {
-                record(canvas)
-            } else {
-                if (dirty || !display.hasDisplayList()) {
-                    val recording = display.beginRecording()
-                    try {
-                        recording.translate(-box.x, -box.y)
-                        record(Canvas(recording))
-                    } finally {
-                        display.endRecording()
-                    }
-                }
-                native.translate(box.x, box.y)
-                native.drawRenderNode(display)
-                native.translate(-box.x, -box.y)
+
+    override fun draw(canvas: Canvas, dirty: Boolean, record: (Canvas) -> Unit) {
+        val native = canvas.nativeCanvas
+        if (!native.isHardwareAccelerated) return record(canvas)
+        if (dirty || !display.hasDisplayList()) {
+            val recording = display.beginRecording()
+            try {
+                recording.translate(-box.x, -box.y)
+                record(Canvas(recording))
+            } finally {
+                display.endRecording()
             }
         }
-
-        override fun close() = display.discardDisplayList()
+        native.translate(box.x, box.y)
+        native.drawRenderNode(display)
+        native.translate(-box.x, -box.y)
     }
+
+    override fun close() = display.discardDisplayList()
 }
 
 @Composable
