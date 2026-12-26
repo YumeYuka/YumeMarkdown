@@ -126,7 +126,7 @@ class DemoPageTest {
         val document = DemoPage.References.parse()
         val nodes = document.elements()
         val links = nodes.filter { it.tag == "a" }
-        val repo = "https://github.com/YumeYuka/YumeMarkdown"
+        val repo = "https://github.com/octo-org/octo-repo"
         val destinations = links.map { it.attr("href") }
         assertTrue("https://github.com/orgs/github/teams/docs" in destinations)
         assertTrue("$repo/issues/13" in destinations)
@@ -134,11 +134,17 @@ class DemoPageTest {
         assertTrue("mailto:review@example.org" in destinations)
         assertTrue(links.any { it.textContent() == "github/docs#16" && it.attr("href") == "https://github.com/github/docs/pull/16" })
         val commits = links.filter { it.attr("href")?.startsWith("$repo/commit/") == true }
-        assertEquals(listOf("bc6c0e4", "YumeYuka@bc6c0e4", "YumeYuka/YumeMarkdown@bc6c0e4", "bc6c0e4"), commits.map { it.textContent() })
+        assertEquals(listOf("bc6c0e4", "octo-org@bc6c0e4", "octo-org/octo-repo@bc6c0e4", "bc6c0e4"), commits.map { it.textContent() })
         assertEquals(1, commits.map { it.attr("href") }.distinct().size)
         assertTrue(destinations.any { it?.endsWith("?plain=1#L5") == true })
         assertEquals(1, destinations.count { it == "https://github.com/YumeYuka" })
         assertEquals(listOf(true, false, false), nodes.mapNotNull { it.semantic.task?.checked })
+        val tracked = links.filter { it.semantic.taskIssue != null }
+        assertEquals(listOf("$repo/issues/739", "$repo/issues/740"), tracked.map { it.attr("href") })
+        assertEquals(listOf("Convert text into issues #739", "Keep issue state and checkboxes in sync #740"),
+            tracked.map { it.textContent() })
+        assertTrue("Add delight to the experience when all tasks are complete" in document.plainText)
+        assertFalse(":tada:" in document.plainText)
         assertTrue("(Optional) Ask for a second review" in document.plainText)
     }
 

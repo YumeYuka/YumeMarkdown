@@ -329,18 +329,36 @@ internal fun HtmlElement.nativeHtmlCssLength(
 }
 
 @Composable
+internal fun NativeTaskIssueIcon(closed: Boolean, palette: HtmlPalette, modifier: Modifier) {
+    val color = palette.alertColor(if (closed) "caution" else "tip")
+    Canvas(modifier) {
+        val unit = size.minDimension / 16f
+        val stroke = 1.5f * unit
+        drawCircle(color, 7.25f * unit, style = Stroke(stroke))
+        if (closed) {
+            val corner = Offset(7f, 10.5f) * unit
+            drawLine(color, Offset(4.5f, 8f) * unit, corner, stroke, StrokeCap.Round)
+            drawLine(color, corner, Offset(11.5f, 6f) * unit, stroke, StrokeCap.Round)
+        } else {
+            drawCircle(color, 1.5f * unit)
+        }
+    }
+}
+
+@Composable
 internal fun NativeHtmlTask(
     element: HtmlElement,
     context: NativeHtmlRenderContext,
     modifier: Modifier = Modifier,
 ) {
     val task = element.semantic.task ?: return
-    val callback = context.actions.onTaskChanged
+    val tracked = element.semantic.taskIssue != null
+    val callback = context.actions.onTaskChanged.takeUnless { tracked }
     val enabled = callback != null
     val palette = context.style.palette
-    val fill = if (enabled) palette.link else palette.textSecondary
-    val background = if (enabled) palette.background else palette.codeBackground
-    val border = if (enabled) palette.textSecondary else palette.border
+    val fill = if (enabled || tracked) palette.link else palette.textSecondary
+    val background = if (enabled || tracked) palette.background else palette.codeBackground
+    val border = if (enabled || tracked) palette.textSecondary else palette.border
     var canvasSize by remember(element.key) { mutableStateOf(IntSize.Zero) }
     val checkboxSize = context.cssTypography.emSpacing(context.textStyle.fontSize, 0.8125f)
     Canvas(

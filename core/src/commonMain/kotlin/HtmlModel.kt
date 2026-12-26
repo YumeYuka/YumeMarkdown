@@ -18,7 +18,12 @@ data class HtmlParseOptions(
     val maxDepth: Int = 256,
     val viewerLogin: String? = null,
     val features: DocumentFeatures = DocumentFeatures(),
+    /** Visible issue snapshots keyed by lowercase `owner/repo#number`. No network access during parsing. */
+    val taskIssues: Map<String, GithubTaskIssue> = emptyMap(),
 )
+
+/** The title is literal text, not Markdown or HTML. */
+data class GithubTaskIssue(val title: String, val closed: Boolean)
 
 /** Disabled features leave prose and code as text, and replace inline SVG with its accessible label. */
 data class DocumentFeatures(
@@ -190,6 +195,8 @@ data class HtmlSemantic(
     val alert: HtmlAlert? = null,
     val media: HtmlMedia? = null,
     val anchorNames: List<String> = emptyList(),
+    /** Shared by the status-controlled checkbox and its issue link. */
+    val taskIssue: GithubTaskIssue? = null,
 )
 
 data class HtmlTask(val position: Int, val checked: Boolean, val disabled: Boolean)

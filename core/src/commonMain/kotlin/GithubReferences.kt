@@ -67,6 +67,44 @@ internal fun enrichGithubReferences(body: Element, options: HtmlParseOptions, re
 internal fun isGithubConversation(options: HtmlParseOptions): Boolean =
     githubConversationRepository(options, allowCommitAndRoot = false) != null
 
+/** Only expand a whole task label. Keep prose, custom links, code and child tasks independent. */
+internal fun githubTaskIssue(parent: Element, issues: Map<String, GithubTaskIssue>): GithubTaskIssue? {
+    val item = if (parent.normalName() == "p") parent.parent() ?: return null else parent
+    if (item.normalName() != "li" || !item.hasClass("task-list-item")) return null
+    var checkbox = false
+    var link: Element? = null
+    for (child in parent.childNodes()) {
+        if (child is TextNode && child.getWholeText().isBlank()) continue
+        if (child !is Element) return null
+        when {
+            !checkbox && child.normalName() == "input" && child.hasClass("task-list-item-checkbox") ->
+                checkbox = true
+            checkbox && link == null && child.normalName() == "a" && child.hasClass("issue-link") ->
+                link = child
+            link != null && (child.normalName() == "ul" || child.normalName() == "ol") -> continue
+            else -> return null
+        }
+    }
+    val anchor = link ?: return null
+    if (anchor.childNodeSize() != 1 || anchor.childNode(0) !is TextNode) return null
+    val uri = githubHttpsUri(anchor.attr("href")) ?: return null
+    if (uri.rawQuery != null || uri.rawFragment != null) return null
+    val parts = githubPath(uri)
+    if (parts.size != 4 || parts[2] != "issues" || !GithubIssueNumber.matches(parts[3])) return null
+    val repository = githubRepository(parts[0], parts[1]) ?: return null
+    return issues["${repository.path.lowercase()}#${parts[3]}"]?.takeIf { it.title.isNotBlank() }
+}
+
+internal fun githubTaskIssueLabel(anchor: Element, key: String, issue: GithubTaskIssue): List<HtmlNode> {
+    val label = (anchor.childNode(0) as TextNode).getWholeText()
+    val number = if (label.startsWith("GH-", ignoreCase = true)) "#${label.drop(3)}" else label
+    val shorthand = HtmlElement(
+        "$key.number", "span", mapOf("class" to "issue-shorthand"),
+        listOf(HtmlText("$key.number.0", " $number")), HtmlSemantic(),
+    )
+    return freeze(listOf(HtmlText("$key.title", issue.title), shorthand))
+}
+
 private data class GithubProseScope(val element: Element, val depth: Int, val eligible: Boolean)
 
 private class GithubLinkBudget(nodes: Int, private var bytes: Int) {

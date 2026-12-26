@@ -15,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import kotlin.test.Test
@@ -24,7 +26,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import moe.yumeyuka.markdown.core.GithubTaskIssue
 import moe.yumeyuka.markdown.core.HtmlElement
+import moe.yumeyuka.markdown.core.HtmlParseOptions
 import moe.yumeyuka.markdown.core.MarkdownParser
 import moe.yumeyuka.markdown.core.NodeRole
 import org.jetbrains.skia.Bitmap
@@ -58,6 +62,45 @@ class MarkdownSceneTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun trackedTitlesOpenIssuesButOnlyPlainTasksEmitEdits() {
+        val repo = "https://github.com/owner/repo"
+        val document = MarkdownParser.parse(
+            "- [ ] #1\n- [x] $repo/issues/2\n- [ ] Publish",
+            HtmlParseOptions(
+                pageUrl = "$repo/issues/3",
+                taskIssues = mapOf(
+                    "owner/repo#1" to GithubTaskIssue("Prepare release", closed = true),
+                    "owner/repo#2" to GithubTaskIssue("Review changes", closed = false),
+                ),
+            ),
+        )
+        val links = mutableListOf<String>()
+        val edits = mutableListOf<Pair<Int, Boolean>>()
+        val actions = NativeHtmlActions(
+            onOpenLink = links::add,
+            onTaskChanged = { position, checked -> edits.add(position to checked) },
+        )
+        ImageComposeScene(360, 120) {
+            MarkdownDocument(document, style = style, actions = actions)
+        }.use { scene ->
+            scene.render().close()
+            fun click(x: Float, y: Float) {
+                scene.sendPointerEvent(PointerEventType.Press, Offset(x, y))
+                scene.render().close()
+                scene.sendPointerEvent(PointerEventType.Release, Offset(x, y))
+                scene.render().close()
+            }
+            click(6f, 12f)
+            click(6f, 40f)
+            click(6f, 68f)
+            click(70f, 12f)
+            click(70f, 40f)
+            assertEquals(listOf(2 to true), edits)
+            assertEquals(listOf("$repo/issues/1", "$repo/issues/2"), links)
         }
     }
 

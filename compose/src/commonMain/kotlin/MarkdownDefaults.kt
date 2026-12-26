@@ -28,6 +28,8 @@ object MarkdownDefaults {
         copiedCode = "Copied",
         wrapCode = "Wrap lines",
         unwrapCode = "Unwrap lines",
+        issueOpen = "Open issue",
+        issueClosed = "Closed issue",
     )
 
     @Composable

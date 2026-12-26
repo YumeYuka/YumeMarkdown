@@ -125,6 +125,65 @@ class GithubReferencesTest {
     }
 
     @Test
+    fun trackedTasksUseRepositoryScopedSnapshotsAndKeepSourcePositions() {
+        val options = HtmlParseOptions(
+            pageUrl = "$Repo/issues/8",
+            taskIssues = mapOf(
+                "acme/widget#19" to GithubTaskIssue("Fix <b>literal</b> & #20", closed = true),
+                "other/tools#19" to GithubTaskIssue("Still open", closed = false),
+            ),
+        )
+        val source = "- [ ] #19\n  - [x] https://github.com/Other/Tools/issues/19\n- [ ] GH-19\n- [ ] Ship"
+        val document = MarkdownParser.parse(source, options)
+        val tasks = document.elements("input")
+        assertEquals(listOf(true, false, true, false), tasks.map { it.semantic.task?.checked })
+        assertEquals(listOf(' ', 'x', ' ', ' '), document.taskMarkerOffsets.map { source[it] })
+        assertEquals(
+            listOf("$Repo/issues/19", "$Origin/Other/Tools/issues/19", "$Repo/issues/19"),
+            document.hrefs(),
+        )
+        assertEquals(
+            listOf("Fix <b>literal</b> & #20 #19", "Still open Other/Tools#19", "Fix <b>literal</b> & #20 #19"),
+            document.links().map { it.textContent() },
+        )
+        assertTrue("Still open Other/Tools#19" in document.plainText)
+        val reopened = options.copy(taskIssues = mapOf("acme/widget#19" to GithubTaskIssue("Reopened", false)))
+        val updated = MarkdownParser.parse(source, reopened)
+        assertEquals(listOf(false, true, false, false), updated.elements("input").map { it.semantic.task?.checked })
+        assertTrue("Reopened #19" in updated.plainText)
+    }
+
+    @Test
+    fun taskExpansionLeavesOtherTextLinksAndMissingSnapshotsAlone() {
+        val options = HtmlParseOptions(
+            pageUrl = "$Repo/pull/1",
+            taskIssues = mapOf("acme/widget#42" to GithubTaskIssue("Tracked title", closed = true)),
+        )
+        val source = """
+            See #42
+
+            - [ ] #43
+            - [ ] other/widget#42
+            - [ ] See #42
+            - [ ] #42 and #42
+            - [ ] `#42`
+            - [ ] \#42
+            - [ ] [custom]($Repo/issues/42)
+            - [ ] $Repo/pull/42
+            - [ ] $Repo/issues/42#issuecomment-1
+        """.trimIndent()
+        val document = MarkdownParser.parse(source, options)
+        assertTrue(document.elements("input").all { it.semantic.task?.checked == false })
+        assertTrue(document.links().all { it.semantic.taskIssue == null })
+        assertTrue("Tracked title" !in document.plainText)
+        assertTrue("custom" in document.plainText)
+        for (context in listOf(options.copy(readme = true), options.copy(taskIssues = emptyMap()))) {
+            assertEquals("#42", MarkdownParser.parse("- [ ] #42", context).plainText)
+        }
+        assertTrue("Tracked title" !in MarkdownParser.parse("- [ ] #42", options, MarkdownFlavor.COMMONMARK).plainText)
+    }
+
+    @Test
     fun retainsProseWhenLinksWouldExceedTheNodeOrDepthBudget() {
         for (options in listOf(
             HtmlParseOptions(repositoryRootUrl = Repo, maxNodes = 3),
@@ -138,10 +197,12 @@ class GithubReferencesTest {
 
     private fun Document.hrefs(): List<String> = links().mapNotNull { it.attr("href") }
 
-    private fun Document.links(): List<HtmlElement> = buildList {
+    private fun Document.links() = elements("a")
+
+    private fun Document.elements(tag: String): List<HtmlElement> = buildList {
         fun visit(nodes: List<HtmlNode>) {
             for (node in nodes) if (node is HtmlElement) {
-                if (node.tag == "a") add(node)
+                if (node.tag == tag) add(node)
                 visit(node.children)
             }
         }

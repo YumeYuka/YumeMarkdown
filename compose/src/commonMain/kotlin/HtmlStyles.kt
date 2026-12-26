@@ -220,6 +220,8 @@ data class HtmlStrings(
     val copiedCode: String = "",
     val wrapCode: String = "",
     val unwrapCode: String = "",
+    val issueOpen: String = "",
+    val issueClosed: String = "",
 )
 
 @Immutable

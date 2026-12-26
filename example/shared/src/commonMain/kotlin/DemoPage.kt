@@ -9,6 +9,7 @@ package moe.yumeyuka.markdown.sample
 
 import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.DocumentParser
+import moe.yumeyuka.markdown.core.GithubTaskIssue
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 
 private val readmeOptions = HtmlParseOptions(
@@ -43,7 +44,14 @@ internal enum class DemoPage(
     References(
         "References",
         ::referencesSource,
-        HtmlParseOptions(pageUrl = "https://github.com/YumeYuka/YumeMarkdown/pull/16", viewerLogin = "YumeYuka"),
+        HtmlParseOptions(
+            pageUrl = "https://github.com/octo-org/octo-repo/pull/16",
+            viewerLogin = "YumeYuka",
+            taskIssues = mapOf(
+                "octo-org/octo-repo#739" to GithubTaskIssue("Convert text into issues", closed = true),
+                "octo-org/octo-repo#740" to GithubTaskIssue("Keep issue state and checkboxes in sync", closed = false),
+            ),
+        ),
         canEditTasks = true,
     ),
     Code("Code", ::codeSource),
@@ -89,7 +97,7 @@ private fun overviewSource() = """
     | **Syntax** | Jump to a heading, a folded note or a footnote |
     | **Images** | Switch themes to change the picture |
     | **Discussion** | Edit a task and a color value |
-    | **References** | Compare issue, team and commit links |
+    | **References** | Compare tracked issues and editable tasks |
     | **Code** and **Languages** | Copy a block or change its language |
     | **Math** and **Diagrams** | Edit a formula or a Mermaid chart |
     | **Profile** and **SVG** | Explore a contribution calendar and animated graphics |

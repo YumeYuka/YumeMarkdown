@@ -29,16 +29,21 @@ For a non-scrolling HTML fragment, use `Html(content = source)`. For an already 
 The same text can mean different things in a README and a comment. For example, `#42` in a comment can link to an issue in the current repository. Pass the page URL in `HtmlParseOptions`; no GitHub token or API call is needed to interpret it.
 
 ```kotlin
+import moe.yumeyuka.markdown.core.GithubTaskIssue
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 import moe.yumeyuka.markdown.core.MarkdownParser
 
 fun parseComment(source: String) = MarkdownParser.parse(
     markdown = source,
-    options = HtmlParseOptions(pageUrl = "https://github.com/octocat/Hello-World/issues/1"),
+    options = HtmlParseOptions(
+        pageUrl = "https://github.com/octocat/Hello-World/issues/1",
+        taskIssues = mapOf("octocat/hello-world#42" to GithubTaskIssue("Update the guide", closed = true)),
+    ),
 )
 ```
 
 - Issue, pull request, and discussion URLs enable comment-style line breaks, repository references, and inline color previews.
+- To expand `- [ ] #42` or a full issue URL, supply the viewer’s issue snapshots in `taskIssues`, keyed by lowercase `owner/repo#number`. The title and status appear only when the reference is the whole task label. Its checkbox follows the snapshot, not the source marker, and cannot be toggled. Missing snapshots leave the original link and checkbox behavior intact.
 - For a GitHub README, set `repositoryRootUrl` and `readme = true`. Local GFM resolves `./docs/guide.md` and `/LICENSE` against the repository revision (`ref`, default `HEAD`). For nested READMEs, also supply the file’s `pageUrl` and its matching `ref`. Issue numbers remain plain text. Server HTML keeps its original site-relative link semantics.
 - `MarkdownParser.parse` is synchronous. For large documents, parse off the UI thread where the target supports it, or use `rememberMarkdownDocument` in Compose to handle `MarkdownState.Loading`, `Ready`, and `Failed` yourself.
 
@@ -130,7 +135,7 @@ The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Com
 
 - **Syntax** covers six heading levels, styling, quotes, line breaks, nested lists, tables, five alerts, anchors, footnotes, emoji shortcodes, comments and escapes.
 - **Images** shows relative paths, linked images and a `<picture>` that changes with the theme. Only the three bundled README images load; other images show alt text.
-- **Discussion** and **References** cover tasks, colors, user and team mentions, issues, pull requests, commits and permalinks. The offline preview does not fetch status, expand snippets, send notifications or close issues.
+- **Discussion** and **References** cover tasks, colors, mentions, issues, pull requests, commits and permalinks. **References** uses two offline issue snapshots. Try checking the third task. The demo never fetches status, expands snippets, sends notifications or closes issues.
 - **Code** and **Languages** cover indentation, fences, nested code blocks and every built-in highlighting language.
 - **Math** and **Diagrams** show inline and display math, matrices, cases, Mermaid flowcharts and sequences. GeoJSON, TopoJSON and ASCII STL display as source only.
 - **Profile**, **SVG**, **HTML** and **Long read** show a local [contribution calendar](../example/shared/src/commonMain/kotlin/ProfileArt.kt), an animated radar scan, raw HTML and navigation through a long document.

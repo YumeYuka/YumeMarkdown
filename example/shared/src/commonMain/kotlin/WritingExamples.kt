@@ -44,7 +44,13 @@ private const val revision = "bc6c0e4b38cea529fb89944d4143c9fabfe40dfb"
 internal fun referencesSource() = """
     # References in a pull request
 
-    Compare the source with the preview. This page uses the `YumeYuka/YumeMarkdown` repository as its context. The issue numbers are examples, not live status reports.
+    ## Task references
+
+    - [x] #739
+    - [ ] https://github.com/octo-org/octo-repo/issues/740
+    - [ ] Add delight to the experience when all tasks are complete :tada:
+
+    The first two boxes follow offline issue snapshots for `octo-org/octo-repo`. Try checking the third task or changing a number in the source.
 
     ## People and teams
 
@@ -54,22 +60,18 @@ internal fun referencesSource() = """
 
     - Same repository: #12 and GH-13
     - Across repositories: github/docs#14 and jlord/sheetsee.js#26
-    - Issue URL: https://github.com/YumeYuka/YumeMarkdown/issues/15
+    - Issue URL: https://github.com/octo-org/octo-repo/issues/15
     - Pull request URL: https://github.com/github/docs/pull/16
     - Keep a custom title: [review notes](https://github.com/github/docs/pull/16)
 
-    ## Task references
-
-    - [x] #12
-    - [ ] https://github.com/YumeYuka/YumeMarkdown/issues/15
-    - [ ] \(Optional) Ask for a second review :tada:
+    To start a task description with parentheses, escape the first one: \(Optional) Ask for a second review.
 
     ## Commits
 
     - Full SHA: $revision
-    - Owner and SHA: YumeYuka@$revision
-    - Repository and SHA: YumeYuka/YumeMarkdown@$revision
-    - Commit URL: https://github.com/YumeYuka/YumeMarkdown/commit/$revision
+    - Owner and SHA: octo-org@$revision
+    - Repository and SHA: octo-org/octo-repo@$revision
+    - Commit URL: https://github.com/octo-org/octo-repo/commit/$revision
 
     ## Permalinks and attachments
 
