@@ -20,7 +20,7 @@ The parser also runs on Kotlin/JS without Compose. It parses and sanitizes docum
 
 ## Demo
 
-Explore [nine editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) on Android, desktop, iOS, or the web. Open **Syntax** to compare GFM and CommonMark side by side with the source. Try **Profile** for a [contribution calendar and activity cards](example/shared/src/commonMain/kotlin/ProfileArt.kt) drawn from inline SVG, or **SVG** for an animated radar scan.
+Explore [editable examples](example/shared/src/commonMain/kotlin/DemoPage.kt) based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github) on Android, desktop, iOS, or the web. Compare GFM and CommonMark in **Syntax**, switch light and dark pictures in **Images**, or check a task in **Discussion** and watch the source change. **Profile** draws a [contribution calendar and activity cards](example/shared/src/commonMain/kotlin/ProfileArt.kt) with inline SVG.
 
 [Run the playground](docs/guide.md#run-the-example-app) · [Download demo builds](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 

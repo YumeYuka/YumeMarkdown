@@ -32,12 +32,27 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.compose)
             implementation(libs.compose.material3)
+            implementation(libs.compose.resources)
         }
         commonTest.dependencies { implementation(kotlin("test")) }
         named("desktopMain") {
             dependencies { implementation(libs.coroutines.swing) }
         }
     }
+}
+
+// Bundle the same screenshots used by the README without duplicating the files in source control.
+val demoImages = tasks.register<Sync>("prepareDemoImages") {
+    from(rootProject.file("assets")) {
+        include("light.png", "dark.png", "profile.png")
+        into("drawable")
+    }
+    into(layout.buildDirectory.dir("demoImages"))
+}
+
+compose.resources {
+    packageOfResClass = "moe.yumeyuka.markdown.sample.resources"
+    customDirectory("commonMain", layout.dir(demoImages.map { it.destinationDir }))
 }
 
 compose.desktop.application { mainClass = "moe.yumeyuka.markdown.sample.MainKt" }

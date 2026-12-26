@@ -56,6 +56,25 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun distinguishesExplicitLeftAlignmentFromAnUnspecifiedColumn() {
+        for ((start, end) in listOf("|" to "|", "" to "", "|" to "", "" to "|")) {
+            val table = """
+                ${start}Name | Kind | Value | Note$end
+                ${start}:--- | :---: | ---: | ---$end
+                ${start}Pier | A | 12 | Low$end
+            """.trimIndent()
+            val nodes = MarkdownParser.parse("$table\n\nNext | Table\n--- | ---\nA | B").elements()
+            for (tag in listOf("th", "td")) {
+                assertEquals(
+                    listOf("left", "center", "right", null, null, null),
+                    nodes.filter { it.tag == tag }.map { it.attr("align") },
+                    "$tag: $table",
+                )
+            }
+        }
+    }
+
+    @Test
     fun taskMarkersFollowRenderedTasksNotCodeOrFootnoteSourceOrder() {
         val source = """
             See the note[^note].

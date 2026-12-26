@@ -126,9 +126,16 @@ Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完�
 
 [演示工作台](../example/shared/src/commonMain/kotlin/Sample.kt)在四个平台上共用一套 Compose 界面。通过标签栏或手机上的第一个菜单选择[示例](../example/shared/src/commonMain/kotlin/DemoPage.kt)。
 
-- **Syntax** 演示嵌套格式、任务列表、表格、GitHub 五类提示框、重复标题、折叠块和脚注。可尝试跳转到第二个同名标题，或通过自定义锚点展开笔记。
-- **Profile** 用[可编辑的 SVG](../example/shared/src/commonMain/kotlin/ProfileArt.kt) 绘制个人贡献日历和活动卡片。数据在本地生成，不读取真实 GitHub 账户。**SVG** 演示雷达扫描动画。
-- **Code** 展示 Markdown 围栏内嵌的 JSON 示例。**Overview**、**Discussion**、**Diagrams**、**HTML** 和 **Long read** 展示同一渲染器处理不同文档的效果。
+**Overview** 是[GitHub 写作指南](https://docs.github.com/zh/get-started/writing-on-github)的示例目录，可直接勾选任务、跟随脚注、展开代码块。
+
+- **Syntax**：六级标题、文本样式、引用与换行、嵌套列表、表格、五类提示、锚点、脚注、表情短码、注释和转义。
+- **Images**：相对路径、图片链接和随明暗主题切换的 `<picture>`。示例只从包内加载三张 README 图片，其他图片显示替代文本。
+- **Discussion** 和 **References**：任务清单、色块、个人与团队提及、议题、拉取请求、提交和永久链接。离线预览不查询状态、展开代码片段、发送通知或执行关闭议题等操作。
+- **Code** 和 **Languages**：缩进、围栏、嵌套代码块，以及每种内置高亮语言的示例。
+- **Math** 和 **Diagrams**：行内和独立公式、矩阵、分段函数、Mermaid 流程图与时序图。GeoJSON、TopoJSON 和 ASCII STL 仅显示源码。
+- **Profile**、**SVG**、**HTML** 和 **Long read**：本地生成的[贡献日历](../example/shared/src/commonMain/kotlin/ProfileArt.kt)、雷达动画、HTML 片段和长文目录跳转。
+
+操作：
 
 - 点击 **Source** 编辑源码。宽窗口在右侧实时预览，手机上点击 **Preview** 查看结果。
 - 切换 **GFM**、**CommonMark** 和 **HTML** 不会更改源码。各示例分别保留草稿和解析模式，**Reset** 只重置当前示例。

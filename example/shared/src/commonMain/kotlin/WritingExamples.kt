@@ -1,0 +1,258 @@
+/*
+ * Copyright (c) 2026 YumeYuka
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
+package moe.yumeyuka.markdown.sample
+
+internal fun imagesSource() = """
+    # Images in a README
+
+    Switch light and dark mode. The picture below selects a different screenshot; the profile image farther down stays the same. All three PNGs are bundled with this demo.
+
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../assets/dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../assets/light.png">
+      <img alt="A GitHub alert, table and Kotlin block" src="../assets/light.png" width="420">
+    </picture>
+
+    ## Relative paths
+
+    This page is in `docs/`. Follow a [sibling file](./guide.md), go up to the [README](../README.md), or start at the [repository root](/LICENSE).
+
+    ![Contribution calendar and weekly activity](../assets/profile.png "Profile activity")
+
+    ## Linked image
+
+    Select this reference-style image to [return to the top](#images-in-a-readme). The leading slash starts at the repository root.
+
+    [![Light theme][preview]](#images-in-a-readme)
+
+    [preview]: /assets/light.png "Back to the picture"
+
+    ## Absolute URL
+
+    ![Dark theme](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/dark.png)
+
+    Edit a path to try the alt text. The demo never fetches an unbundled image.
+""".trimIndent()
+
+private const val revision = "bc6c0e4b38cea529fb89944d4143c9fabfe40dfb"
+
+internal fun referencesSource() = """
+    # References in a pull request
+
+    Compare the source with the preview. This page uses the `YumeYuka/YumeMarkdown` repository as its context. The issue numbers are examples, not live status reports.
+
+    ## People and teams
+
+    Thanks @YumeYuka for the review. Could @github/docs check the wording? :+1:
+
+    ## Issues and pull requests
+
+    - Same repository: #12 and GH-13
+    - Across repositories: github/docs#14 and jlord/sheetsee.js#26
+    - Issue URL: https://github.com/YumeYuka/YumeMarkdown/issues/15
+    - Pull request URL: https://github.com/github/docs/pull/16
+    - Keep a custom title: [review notes](https://github.com/github/docs/pull/16)
+
+    ## Task references
+
+    - [x] #12
+    - [ ] https://github.com/YumeYuka/YumeMarkdown/issues/15
+    - [ ] \(Optional) Ask for a second review :tada:
+
+    ## Commits
+
+    - Full SHA: $revision
+    - Owner and SHA: YumeYuka@$revision
+    - Repository and SHA: YumeYuka/YumeMarkdown@$revision
+    - Commit URL: https://github.com/YumeYuka/YumeMarkdown/commit/$revision
+
+    ## Permalinks and attachments
+
+    [A range of source lines](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/core/src/commonMain/kotlin/DocumentParser.kt#L10-L19) · [One Markdown line](https://github.com/YumeYuka/YumeMarkdown/blob/$revision/README.md?plain=1#L5) · [Attached screenshot](https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/profile.png)
+
+    ## Automatic links
+
+    https://docs.github.com and www.github.com become links, as do help@example.org and <review@example.org>. Angle brackets work for URLs too: <https://github.com>.
+
+    Keep tokens literal with escapes (\@YumeYuka, \#12) or code (`@github/docs`, `GH-13`). An explicit [#17](https://github.com/github/docs/issues/17) keeps its own target.
+
+    ## What stays on GitHub
+
+    Closes #12, Fixes github/docs#14, Resolves #15 and Duplicate of #16 link to issues here. This preview cannot change their state, notify people, upload files or expand a code snippet.
+
+    A label such as https://github.com/github/docs/labels/enhancement stays a URL. Custom references like `TEAM-42` need repository settings; short hashes need a lookup.
+""".trimIndent()
+
+internal fun mathSource() = $$$"""
+    # Mathematical expressions
+
+    ## Inline math
+
+    A right triangle has a diagonal of $\sqrt{a^2+b^2}$. Subscripts and exponents can share a base: $x_i^2$.
+
+    Backticks inside the dollar signs protect Markdown punctuation: $`\sqrt{3x-1}+(1+x)^2`$.
+
+    ## Display math
+
+    Use double dollar signs on their own lines for a centered expression.
+
+    $$
+    \sum_{i=1}^n \left(\frac{x_i}{n}\right)^2
+    $$
+
+    ## Math fences
+
+    A matrix with a cube root:
+
+    ```math
+    \begin{bmatrix}1 & \sqrt[3]{x} \\ 0 & 1\end{bmatrix}
+    ```
+
+    A piecewise definition:
+
+    ```math
+    f(x)=\begin{cases}x & x \ge 0 \\ -x & x < 0\end{cases}
+    ```
+
+    Aligned steps:
+
+    ```math
+    \begin{aligned}x&=1\\y&=\left|a\rightarrow b\right|\end{aligned}
+    ```
+
+    ## Literal dollar signs
+
+    Split <span>$</span>100 between two people: $100/2=50$. Compare escaped \$x\$ with code `$x$`.
+
+    In math, escape the currency sign: $`\sqrt{\$4}`$.
+
+    The renderer lays out a subset of TeX locally, not a full MathJax runtime.
+""".trimIndent()
+
+internal fun languagesSource() = """
+    # Syntax highlighting
+
+    Try editing a language identifier. Unknown languages keep their source as plain code.
+
+    [Applications](#applications) · [Systems](#systems) · [Web](#web) · [Scripts](#scripts) · [Data](#data) · [Review](#review)
+
+    ## Applications
+
+    ```kotlin
+    val level: Int? = null
+    ```
+
+    ```java
+    final int samples = 3;
+    ```
+
+    ```csharp
+    public record Station(string Name);
+    ```
+
+    ```swift
+    let station: String = "North Pier"
+    ```
+
+    ## Systems
+
+    ```c
+    const double scale = 0.01;
+    ```
+
+    ```cpp
+    constexpr auto limit = 100u;
+    ```
+
+    ```go
+    func double(n int) int { return n * 2 }
+    ```
+
+    ```rust
+    let height: Option<i32> = Some(84);
+    ```
+
+    ## Web
+
+    ```javascript
+    const label = value => value ?? "No reading";
+    ```
+
+    ```typescript
+    type Reading = { cm: number | null };
+    ```
+
+    ```html
+    <span class="gauge">84 cm</span>
+    ```
+
+    ```css
+    .gauge { color: #0969da; }
+    ```
+
+    ```xml
+    <station id="north"><cm>84</cm></station>
+    ```
+
+    ## Scripts
+
+    ```python
+    def fresh(age):
+        return age < 300
+    ```
+
+    ```ruby
+    puts "Current" if age < 300
+    ```
+
+    ```php
+    <?php echo ${'$'}level ?? 'No reading'; ?>
+    ```
+
+    ```shell
+    printf '%s\n' "${'$'}STATION"
+    ```
+
+    ## Data
+
+    ```json
+    { "height": 84, "valid": true }
+    ```
+
+    ```jsonc
+    { "height": null } // no measurement
+    ```
+
+    ```yaml
+    station: north
+    enabled: true
+    ```
+
+    ```toml
+    [station]
+    interval = 300
+    ```
+
+    ```sql
+    SELECT height FROM readings WHERE valid = true;
+    ```
+
+    ## Review
+
+    ```diff
+    -interval = 600
+    +interval = 300
+    ```
+
+    ```markdown
+    ## Review **North Pier**
+    - [ ] Check the [log](./log.md)
+    ```
+
+    [Back to languages](#syntax-highlighting)
+""".trimIndent()

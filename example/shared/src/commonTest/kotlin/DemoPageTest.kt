@@ -13,6 +13,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import moe.yumeyuka.markdown.compose.HtmlStyles
+import moe.yumeyuka.markdown.compose.MarkdownDefaults
+import moe.yumeyuka.markdown.compose.SyntaxHighlighting
 import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlNode
@@ -25,27 +28,35 @@ import moe.yumeyuka.markdown.core.sanitizeSvgDocument
 
 class DemoPageTest {
     @Test
-    fun everyDocumentOpensWithAHeadingAndNeedsNoRemoteImages() {
+    fun everyDocumentOpensWithAHeadingAndAllImagesAreAvailableOffline() {
         for (page in DemoPage.entries) {
             val document = page.parse()
             assertEquals("h1", document.children.filterIsInstance<HtmlElement>().first().tag, page.title)
-            assertFalse(document.hasRemoteImages, page.title)
+            if (page != DemoPage.Images) assertFalse(document.hasRemoteImages, page.title)
+            for (node in document.elements()) {
+                val media = node.semantic.media ?: continue
+                if (node.tag == "img") assertNotNull(bundledImage(media.url), media.url)
+                for (candidate in media.candidates) assertNotNull(bundledImage(candidate.url), candidate.url)
+            }
         }
     }
 
     @Test
-    fun overviewSupportsFootnoteRoundTripAndChecklistNavigation() {
+    fun overviewSupportsFootnotesChecklistNavigationAndBothDisclosureStates() {
         val document = DemoPage.Overview.parse()
         val elements = document.elements()
         assertEquals(listOf(true, false, false), elements.mapNotNull { it.semantic.task?.checked })
-        val checklist = elements.single { it.tag == "h2" && it.textContent() == "Field checklist" }
-        val jump = elements.single { it.tag == "a" && it.textContent() == "Jump to the field checklist" }
-        assertEquals(checklist.key, document.targetOf(jump))
+        val guide = elements.single { it.tag == "h2" && it.textContent() == "Example guide" }
+        val jump = elements.single { it.tag == "a" && it.textContent() == "Jump to the examples" }
+        assertEquals(guide.key, document.targetOf(jump))
+        val sections = elements.filter { it.role == NodeRole.Block.DETAILS }
+        assertEquals(listOf(true, false), sections.map { it.attr("open") != null })
+        assertTrue(sections.last().children.elements().any { it.hasClass("language-kotlin") })
 
         val reference = elements.single { it.semantic.kind == HtmlSemanticKind.FOOTNOTE_REFERENCE }
         val noteKey = document.targetOf(reference)
         val note = elements.single { it.key == noteKey }
-        assertTrue(note.textContent().contains("marked zero"))
+        assertTrue(note.textContent().contains("Reset restores"))
         val back = elements.single { it.attr("data-footnote-backref") != null }
         assertEquals(reference.key, document.targetOf(back))
     }
@@ -54,6 +65,17 @@ class DemoPageTest {
     fun syntaxExamplesKeepTheirFormattingAndNavigationTargets() {
         val document = DemoPage.Syntax.parse()
         val nodes = document.elements()
+        assertEquals((1..6).map { "h$it" }.toSet(), nodes.filter { it.role == NodeRole.Block.HEADING }.map { it.tag }.toSet())
+        assertTrue(nodes.any { it.tag == "ol" && it.attr("start") == "100" })
+        assertEquals(3, nodes.single { it.tag == "p" && it.textContent().startsWith("Two trailing spaces") }
+            .children.elements().count { it.tag == "br" })
+        assertEquals(2, nodes.count { it.role == NodeRole.Block.TABLE })
+        assertEquals(listOf("left", "center", "right"), nodes.filter { it.tag == "th" }.take(3).map { it.attr("align") })
+        assertTrue(nodes.any { it.tag == "del" && it.textContent() == "deleted" })
+        assertTrue(nodes.any { it.tag == "ins" && it.textContent() == "underlined" })
+        assertTrue(nodes.any { it.tag == "sub" && it.textContent() == "2" })
+        assertTrue(nodes.any { it.tag == "sup" && it.textContent() == "2" })
+        assertTrue(":+1: becomes \uD83D\uDC4D" in document.plainText)
         assertEquals(listOf("note", "tip", "important", "warning", "caution"), nodes.mapNotNull { it.semantic.alert?.kind })
         assertEquals(listOf(true, false), nodes.mapNotNull { it.semantic.task?.checked })
         assertTrue(nodes.any { it.role == NodeRole.Inline.MATH && it.semantic.math?.expression != null })
@@ -71,6 +93,51 @@ class DemoPageTest {
         assertEquals(2, references.size)
         assertEquals(document.targetOf(references.first()), document.targetOf(references.last()))
         assertEquals(references.map { it.key }, links.filter { it.attr("data-footnote-backref") != null }.map { document.targetOf(it) })
+    }
+
+    @Test
+    fun imagesResolveAgainstTheReadmeAndKeepThemeCandidatesAndAnchor() {
+        val document = DemoPage.Images.parse()
+        val nodes = document.elements()
+        val root = "https://raw.githubusercontent.com/YumeYuka/YumeMarkdown/main/assets/"
+        val picture = nodes.single { it.tag == "picture" }.children.elements()
+        assertEquals(
+            mapOf("(prefers-color-scheme: dark)" to "${root}dark.png", "(prefers-color-scheme: light)" to "${root}light.png"),
+            picture.filter { it.tag == "source" }.associate {
+                assertNotNull(it.attr("media")) to assertNotNull(it.semantic.media).candidates.single().url
+            },
+        )
+        val images = nodes.filter { it.tag == "img" }
+        assertEquals(listOf("light", "profile", "light", "dark").map { "$root$it.png" }, images.map { it.attr("src") })
+        assertTrue(images.all { !it.attr("alt").isNullOrBlank() })
+        val links = nodes.filter { it.tag == "a" }
+        assertEquals(
+            listOf("docs/guide.md", "README.md", "LICENSE").map { "https://github.com/YumeYuka/YumeMarkdown/blob/main/$it" },
+            links.take(3).map { it.attr("href") },
+        )
+        val linkedImage = links.single { it.children.elements().any { child -> child.tag == "img" } }
+        assertEquals(nodes.first().key, document.targetOf(linkedImage))
+    }
+
+    @Test
+    fun referencesPreserveTargetsWhenShortenedAndKeepEscapesLiteral() {
+        val document = DemoPage.References.parse()
+        val nodes = document.elements()
+        val links = nodes.filter { it.tag == "a" }
+        val repo = "https://github.com/YumeYuka/YumeMarkdown"
+        val destinations = links.map { it.attr("href") }
+        assertTrue("https://github.com/orgs/github/teams/docs" in destinations)
+        assertTrue("$repo/issues/13" in destinations)
+        assertTrue("mailto:help@example.org" in destinations)
+        assertTrue("mailto:review@example.org" in destinations)
+        assertTrue(links.any { it.textContent() == "github/docs#16" && it.attr("href") == "https://github.com/github/docs/pull/16" })
+        val commits = links.filter { it.attr("href")?.startsWith("$repo/commit/") == true }
+        assertEquals(listOf("bc6c0e4", "YumeYuka@bc6c0e4", "YumeYuka/YumeMarkdown@bc6c0e4", "bc6c0e4"), commits.map { it.textContent() })
+        assertEquals(1, commits.map { it.attr("href") }.distinct().size)
+        assertTrue(destinations.any { it?.endsWith("?plain=1#L5") == true })
+        assertEquals(1, destinations.count { it == "https://github.com/YumeYuka" })
+        assertEquals(listOf(true, false, false), nodes.mapNotNull { it.semantic.task?.checked })
+        assertTrue("(Optional) Ask for a second review" in document.plainText)
     }
 
     @Test
@@ -124,6 +191,37 @@ class DemoPageTest {
         val markdown = code.single { it.hasClass("language-markdown") }.textContent()
         assertTrue("```json\n{ \"levelCm\": null }\n```" in markdown)
         assertTrue("- [ ] Replace ~~unknown~~" in markdown)
+        assertTrue(code.any { it.textContent().trim() == "tide-log check --station north" })
+        assertTrue(code.any { it.hasClass("language-shell") })
+    }
+
+    @Test
+    fun languageSamplesProduceHighlightingAndNavigationTargets() {
+        val document = DemoPage.Languages.parse()
+        val nodes = document.elements()
+        val style = HtmlStyles(MarkdownDefaults.githubPalette(false))
+        val blocks = nodes.filter { it.tag == "code" }
+        val languages = blocks.map { assertNotNull(it.attr("class")).removePrefix("language-") }
+        assertEquals(24, languages.distinct().size)
+        blocks.forEachIndexed { index, block ->
+            val language = languages[index]
+            val spans = SyntaxHighlighting.highlight(block.textContent(), language, style)
+            assertFalse(spans.isNullOrEmpty(), language)
+        }
+        for (link in nodes.filter { it.tag == "a" }) document.targetOf(link)
+    }
+
+    @Test
+    fun mathPageRendersBothInlineDelimitersDisplaysAndLiteralDollars() {
+        val document = DemoPage.Math.parse()
+        val expressions = document.elements().mapNotNull { it.semantic.math }
+        assertEquals(4, expressions.count { it.display })
+        assertEquals(5, expressions.count { !it.display })
+        for (math in expressions) assertNotNull(math.expression, math.source)
+        assertTrue(expressions.any { it.source == """\sqrt{3x-1}+(1+x)^2""" })
+        assertTrue(expressions.any { it.source == """\sqrt{\$4}""" })
+        assertTrue("Split $100" in document.plainText)
+        assertTrue("escaped \$x\$ with code \$x\$" in document.plainText)
     }
 
     @Test
@@ -134,8 +232,14 @@ class DemoPageTest {
         assertTrue(math.display)
         assertNotNull(math.expression)
         val charts = elements.mapNotNull { it.semantic.mermaid?.source }
-        assertEquals(2, charts.size)
-        val (flow, sequence) = charts.map { assertNotNull(parseMermaidDiagram(it), it) }
+        assertEquals(3, charts.size)
+        val (flow, sequence, compact) = charts.map { assertNotNull(parseMermaidDiagram(it), it) }
+        assertEquals(MermaidDiagram.Direction.LR, compact.direction)
+        assertEquals(2, compact.edges.size)
+        val otherFormats = elements.filter { it.role == NodeRole.Block.CODE }
+        assertEquals(listOf("geojson", "topojson", "stl"), otherFormats.map { block ->
+            block.children.elements().single { it.tag == "code" }.attr("class")?.removePrefix("language-")
+        })
         assertEquals(MermaidDiagram.Direction.TD, flow.direction)
         assertTrue(flow.nodes.any { it.shape == MermaidDiagram.Shape.DECISION })
         assertTrue(flow.edges.any { it.from == "D" && it.to == "A" && it.dashed })
@@ -147,7 +251,7 @@ class DemoPageTest {
         ).elements()
         assertTrue(fallback.none { it.semantic.math != null || it.semantic.mermaid != null })
         assertEquals(
-            listOf(math.source.trim()) + charts.map { it.trim() },
+            listOf(math.source.trim()) + charts.map { it.trim() } + otherFormats.map { it.textContent().trim() },
             fallback.filter { it.role == NodeRole.Block.CODE }.map { it.textContent().trim() },
         )
     }

@@ -160,6 +160,8 @@ private class MarkdownTagRenderer(
     private val headings = mutableMapOf<String, Int>()
     private var remainingChars = options.maxHtmlBytes
     private var remainingElements = options.maxNodes
+    private var leftAlignedColumns = emptyList<Boolean>()
+    private var column = 0
 
     override fun openTag(
         node: ASTNode,
@@ -168,7 +170,25 @@ private class MarkdownTagRenderer(
         autoClose: Boolean,
     ): CharSequence {
         if (--remainingElements < 0) throw HtmlParseException("Markdown 节点数超过允许范围")
+        // The GFM provider omits align for both :--- and ---. They differ for headers,
+        // which are centered by default. Only inline content can occur inside GFM cells.
+        when (tagName) {
+            "table" -> {
+                val separator = node.findChildOfType(GFMTokenTypes.TABLE_SEPARATOR)?.getTextInNode(source)
+                leftAlignedColumns = if (separator == null || ':' !in separator) {
+                    emptyList()
+                } else {
+                    separator.trim().removePrefix("|").removeSuffix("|").splitToSequence('|').map {
+                        val marker = it.trim()
+                        marker.startsWith(':') && !marker.endsWith(':')
+                    }.toList()
+                }
+            }
+            "tr" -> column = 0
+        }
         val extraAttribute = when {
+            (tagName == "th" || tagName == "td") && leftAlignedColumns.getOrNull(column++) == true ->
+                "align=\"left\""
             github && tagName == "a" && (node.type == GFMTokenTypes.GFM_AUTOLINK ||
                 node.type == MarkdownElementTypes.AUTOLINK && node.findChildOfType(MarkdownTokenTypes.EMAIL_AUTOLINK) == null) ->
                 "data-yume-autolink"

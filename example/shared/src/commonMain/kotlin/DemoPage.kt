@@ -11,6 +11,12 @@ import moe.yumeyuka.markdown.core.Document
 import moe.yumeyuka.markdown.core.DocumentParser
 import moe.yumeyuka.markdown.core.HtmlParseOptions
 
+private val readmeOptions = HtmlParseOptions(
+    repositoryRootUrl = "https://github.com/YumeYuka/YumeMarkdown",
+    ref = "main",
+    readme = true,
+)
+
 internal enum class DemoPage(
     val title: String,
     sourceContent: () -> String,
@@ -18,16 +24,12 @@ internal enum class DemoPage(
     val parser: DocumentParser = DocumentParser.Gfm,
 ) {
     Overview("Overview", ::overviewSource),
-    Syntax(
-        "Syntax",
-        ::syntaxSource,
-        options = HtmlParseOptions(
-            repositoryRootUrl = "https://github.com/YumeYuka/YumeMarkdown",
-            ref = "main",
-            readme = true,
-        ),
+    Syntax("Syntax", ::syntaxSource, readmeOptions),
+    Images(
+        "Images",
+        ::imagesSource,
+        readmeOptions.copy(pageUrl = "https://github.com/YumeYuka/YumeMarkdown/blob/main/docs/guide.md"),
     ),
-    Profile("Profile", ::profileSource),
     Discussion(
         "Discussion",
         ::discussionSource,
@@ -36,8 +38,16 @@ internal enum class DemoPage(
             viewerLogin = "mira-field",
         ),
     ),
+    References(
+        "References",
+        ::referencesSource,
+        HtmlParseOptions(pageUrl = "https://github.com/YumeYuka/YumeMarkdown/pull/16", viewerLogin = "YumeYuka"),
+    ),
     Code("Code", ::codeSource),
+    Languages("Languages", ::languagesSource),
+    Math("Math", ::mathSource),
     Diagrams("Diagrams", ::diagramsSource),
+    Profile("Profile", ::profileSource),
     Svg("SVG", ::svgSource),
     Html("HTML", ::htmlSource, parser = DocumentParser.Html),
     LongRead("Long read", ::longReadSource),
@@ -52,18 +62,41 @@ internal fun String.withTaskChecked(document: Document, position: Int, checked: 
 }
 
 private fun overviewSource() = """
-    # Tide Log: field release
+    # Writing on GitHub
 
-    Record water levels at the harbor and keep the notes beside the readings.[^datum]
-    [Jump to the field checklist](#field-checklist).
+    Edit the source or check a task in the preview. Each tab keeps its own draft.[^draft]
 
     > [!TIP]
-    > Write down the station and time before the first reading. The best notes still make sense next week.
+    > Start with **Syntax** for text, lists, tables and alerts. Try **Discussion** for an issue with live checkboxes and color swatches.
 
-    | Station | Reading cadence |
-    | :--- | ---: |
-    | North Pier | 5 min |
-    | Ferry Slip | 10 min |
+    ## Try it here
+
+    - [x] Compare **bold**, *italic* and ~~deleted~~ text.
+    - [ ] Switch to dark mode and back.
+    - [ ] [Jump to the examples](#example-guide) and open the folded note.
+
+    ## Example guide
+
+    | Open | What to try |
+    | :--- | :--- |
+    | **Syntax** | Jump to a heading, a folded note or a footnote |
+    | **Images** | Switch themes to change the picture |
+    | **Discussion** | Edit a task and a color value |
+    | **References** | Compare issue, team and commit links |
+    | **Code** and **Languages** | Copy a block or change its language |
+    | **Math** and **Diagrams** | Edit a formula or a Mermaid chart |
+    | **Profile** and **SVG** | Explore a contribution calendar and animated graphics |
+    | **HTML** and **Long read** | Expand a section or follow a table of contents |
+
+    <details open>
+    <summary>How to compare formats</summary>
+
+    Choose **CommonMark** to see which features depend on GFM. Choose **HTML** for a raw fragment. Changing the parser leaves the source intact.
+
+    </details>
+
+    <details>
+    <summary>Example: copy or wrap this Kotlin block</summary>
 
     ```kotlin
     import kotlin.math.roundToInt
@@ -71,38 +104,63 @@ private fun overviewSource() = """
     fun centimeters(meters: Double): Int = (meters * 100).roundToInt()
     ```
 
-    ## Field checklist
+    </details>
 
-    - [x] Confirm the station identifier.
-    - [ ] Log the first reading.
-    - [ ] Review the readings before handing off the shift.
+    [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github) · [Back to the top](#writing-on-github)
 
-    <details><summary>What to write in a handoff</summary><p>Include the last confirmed reading, any gaps, and the next planned check.</p></details>
-
-    [^datum]: Heights are measured from each station's marked zero, not from the deck.
+    [^draft]: Reset restores the current example. Nothing you type is posted to GitHub.
 """.trimIndent()
 
 private fun syntaxSource() = """
     # GitHub Markdown
 
-    [Text](#text) · [Lists](#lists) · [Tables](#tables) · [Alerts](#alerts) · [Links](#links) · [Notes](#notes)
+    [Text](#text) · [Headings](#headings) · [Breaks](#breaks) · [Lists](#lists) · [Tables](#tables) · [Alerts](#alerts) · [Links](#links) · [Notes](#notes)
 
     ## Text
 
-    **Bold**, *italic*, **bold with _emphasis_**, ***both***, ~~removed~~ and <ins>inserted</ins>.
+    **Bold** or __bold__, *italic* or _italic_, ~deleted~ or ~~deleted~~, and <ins>underlined</ins>.
+
+    **Bold with _nested emphasis_**, ***both at once*** and ~~**a bold correction**~~.
 
     Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to link `inline code`.
 
     H<sub>2</sub>O · x<sup>2</sup> · ${'$'}\sqrt{a^2 + b^2}${'$'}
 
-    Use \*literal stars\* or double backticks for `` `code` ``.\
-    This line starts after a hard break.
+    Use \*literal stars\* or double backticks for `` `code` ``.
+
+    ## Headings
+
+    The page title is level one. This section uses level two.
+
+    ### Level three
+    #### Level four
+    ##### Level five
+    ###### Level six
+
+    Setext heading
+    --------------
+
+    ## Breaks
+
+    These source lines
+    form a single paragraph in a README.
+
+    Two trailing spaces${"  "}
+    start a new line. A backslash works too:\
+    this line ends with HTML.<br/>
+    This is still the same paragraph.
+
+    A blank line starts another paragraph. Compare a single newline in **Discussion**.
 
     > A quoted observation can include **Markdown**.
     >
     > > A reply can include another quote.
 
     ## Lists
+
+    - Hyphen
+    * Asterisk
+    + Plus sign
 
     3. Review the change
        - [x] Check the preview
@@ -111,13 +169,26 @@ private fun syntaxSource() = """
          - Narrow screens
     4. Publish the notes
 
+    The next list starts at a three-digit number.
+
+    100. A wider number needs more indentation.
+         - A nested item
+           - A second level
+
     ## Tables
 
     | Field | Unit | Value |
-    | :---- | :--: | ----: |
+    | :---- | :---: | ----: |
     | **Level** | cm | 84 |
     | High \| low | cm | 93 |
     | `delta` | cm | ~~5~~ 4 |
+
+    Outer pipes are optional:
+
+    Destination | Format
+    --- | ---
+    [Jump to the notes](#notes) | *Link*
+    Save | `Ctrl+S`
 
     ---
 
@@ -143,8 +214,11 @@ private fun syntaxSource() = """
     [Jump to the second example](#example-1) · [Open a folded note](#field-note)
 
     [Usage guide][guide] · [License](/LICENSE) · <https://github.com/YumeYuka/YumeMarkdown>
+    [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github "Official guide") · [README][] · [License file]
 
     [guide]: ./docs/guide.md "YumeMarkdown usage guide"
+    [README]: ./README.md
+    [License file]: /LICENSE
 
     ### Example
 
@@ -169,13 +243,14 @@ private fun syntaxSource() = """
 
     </details>
 
-    Shortcodes: `:copyright:` renders as :copyright: in GFM.
+    Shortcodes: `:copyright:` becomes :copyright:, `:wave:` becomes :wave: and `:+1:` becomes :+1:. Compare \:wave: with the unescaped version.
 
     <!-- This comment should not appear in the preview. -->
 
     [Back to the top](#github-markdown)
 
-    [^station]: Use the same reference for every measurement.
+    [^station]: Use the same reference for every measurement.${"  "}
+        Record the station identifier on the next line.
 
         A second paragraph can contain *emphasis* and `code`.
 """.trimIndent()
@@ -253,6 +328,22 @@ private fun codeSource() = """
     { "levelCm": null }
     ```
     ````
+
+    ## Plain and indented code
+
+    ```
+    tide-log export --station north
+    ```
+
+    1. Keep the command inside a list item:
+
+            tide-log check --station north
+
+    ## Tilde fence
+
+    ~~~shell
+    printf '%s\n' "North Pier"
+    ~~~
 """.trimIndent()
 
 private fun diagramsSource() = """
@@ -287,6 +378,36 @@ private fun diagramsSource() = """
     ```
 
     Until the handoff is confirmed, leave the entry marked as unreviewed.
+
+    ## Compact graph syntax
+
+    ```mermaid
+    graph LR; A[Read] --> B[Check]; B --> C[Save]
+    ```
+
+    ## Other GitHub diagram formats
+
+    GitHub can display maps and 3D models. This renderer shows the following blocks as source, not interactive maps or models.
+
+    ```geojson
+    {"type":"Point","coordinates":[-122.4,37.8]}
+    ```
+
+    ```topojson
+    {"type":"Topology","objects":{"pier":{"type":"Point","coordinates":[1,2]}},"arcs":[]}
+    ```
+
+    ```stl
+    solid marker
+      facet normal 0 0 1
+        outer loop
+          vertex 0 0 0
+          vertex 1 0 0
+          vertex 0 1 0
+        endloop
+      endfacet
+    endsolid marker
+    ```
 """.trimIndent()
 
 private fun svgSource() = """

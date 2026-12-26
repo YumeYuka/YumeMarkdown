@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -111,13 +112,16 @@ fun Sample() {
                         DarkModeToggle(dark) { dark = it }
                     }
                     if (wide) {
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             DemoPage.entries.forEach { item ->
                                 val selected = item == page
-                                TextButton(onClick = { pageName = item.name }) {
+                                TextButton(
+                                    onClick = { pageName = item.name },
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) {
                                     Text(
                                         item.title,
                                         color = if (selected) style.palette.link else style.palette.textSecondary,
@@ -210,6 +214,7 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                                 LazyMarkdown(
                                     document = document,
                                     style = style,
+                                    slots = demoSlots,
                                     actions = if (document.taskMarkerOffsets.isEmpty()) actions else actions.copy(
                                         onTaskChanged = { position, checked ->
                                             editSource(source.withTaskChecked(document, position, checked))

@@ -20,7 +20,7 @@
 
 ## 示例应用
 
-在 Android、桌面、iOS 和 Web 上体验[九个可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。打开 **Syntax** 对照源码切换 GFM 和 CommonMark；打开 **Profile** 查看内联 SVG 绘制的[个人贡献日历和活动卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)，或在 **SVG** 中查看雷达扫描动画。
+在 Android、桌面、iOS 和 Web 上对照[在 GitHub 上写入](https://docs.github.com/zh/get-started/writing-on-github)体验[可编辑示例](example/shared/src/commonMain/kotlin/DemoPage.kt)。在 **Syntax** 比较 GFM 和 CommonMark，在 **Images** 切换明暗图片，在 **Discussion** 勾选任务并查看源码变化。**Profile** 用内联 SVG 绘制[贡献日历和活动卡片](example/shared/src/commonMain/kotlin/ProfileArt.kt)。
 
 [运行示例](docs/guide.zh-CN.md#运行示例应用) · [下载演示构建](https://github.com/YumeYuka/YumeMarkdown/actions/workflows/verify.yml)
 

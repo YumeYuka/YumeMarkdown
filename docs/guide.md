@@ -126,9 +126,16 @@ Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does 
 
 The [playground](../example/shared/src/commonMain/kotlin/Sample.kt) uses one Compose UI on all four platforms. Choose an [example](../example/shared/src/commonMain/kotlin/DemoPage.kt) from the tabs or the first menu on a phone.
 
-- **Syntax** demonstrates nested formatting, tasks, tables, all five GitHub alerts, duplicate headings, folded sections, and footnotes. Try jumping to the second example or opening a note by its custom anchor.
-- **Profile** draws a contribution calendar and activity cards from [editable SVG](../example/shared/src/commonMain/kotlin/ProfileArt.kt). The data is generated locally, not fetched from a GitHub account. **SVG** shows a radar animation.
-- **Code** includes a Markdown fence with a nested JSON example. **Overview**, **Discussion**, **Diagrams**, **HTML**, and **Long read** show how the same renderer handles different documents.
+**Overview** indexes examples based on [Writing on GitHub](https://docs.github.com/en/get-started/writing-on-github). Check a task, follow a footnote or expand the code block.
+
+- **Syntax** covers six heading levels, styling, quotes, line breaks, nested lists, tables, five alerts, anchors, footnotes, emoji shortcodes, comments and escapes.
+- **Images** shows relative paths, linked images and a `<picture>` that changes with the theme. Only the three bundled README images load; other images show alt text.
+- **Discussion** and **References** cover tasks, colors, user and team mentions, issues, pull requests, commits and permalinks. The offline preview does not fetch status, expand snippets, send notifications or close issues.
+- **Code** and **Languages** cover indentation, fences, nested code blocks and every built-in highlighting language.
+- **Math** and **Diagrams** show inline and display math, matrices, cases, Mermaid flowcharts and sequences. GeoJSON, TopoJSON and ASCII STL display as source only.
+- **Profile**, **SVG**, **HTML** and **Long read** show a local [contribution calendar](../example/shared/src/commonMain/kotlin/ProfileArt.kt), an animated radar scan, raw HTML and navigation through a long document.
+
+Controls:
 
 - Select **Source** to edit. Wide windows show a live preview beside the editor. On a phone, tap **Preview** to see your changes.
 - Switch between **GFM**, **CommonMark**, and **HTML** without changing the source. Each example keeps its own draft and parser selection. **Reset** restores only the current example.
