@@ -12,6 +12,7 @@ import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.parser.Parser
 import com.fleeksoft.ksoup.select.Selector
 import kotlin.io.encoding.Base64
+import moe.yumeyuka.markdown.core.resolveSvgFontSize
 import okio.ByteString.Companion.decodeBase64
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.EncodedImageFormat
@@ -74,7 +75,7 @@ internal class SkiaSvgMarkup(
 /** SVGDOM parses presentation attributes, but does not apply SVG stylesheets. */
 internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean, imageScale: Float): SkiaSvgMarkup {
     if ("<style" !in markup && " style=" !in markup && " href=" !in markup && " font-family=" !in markup &&
-        EmbeddedSvgPrefix !in markup)
+        EmbeddedSvgPrefix !in markup && "<text" !in markup)
         return SkiaSvgMarkup(markup)
     val document = Ksoup.parse(markup, Parser.xmlParser())
     document.outputSettings().prettyPrint(false)
@@ -123,6 +124,7 @@ internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean, imageScale
     }
     val families = mutableSetOf<String>()
     val variables = mutableMapOf<Element, Map<String, CssValue>>()
+    val fontSizes = mutableMapOf<Element, Float>()
     var remainingImagePixels = 2048 * 2048
     for (element in elements) {
         if (element.normalName() == "style") continue
@@ -159,6 +161,16 @@ internal fun prepareSkiaSvg(markup: String, sampledGeometry: Boolean, imageScale
                 if (name == "transform") resolved = cssTransformUnits.replace(resolved, "$1")
                 if (resolved.isNotEmpty()) element.attr(name, resolved)
             }
+        }
+        // SVGDOM does not consistently resolve font-relative units in nested text.
+        val parentSize = fontSizes[element.parent()] ?: 16f
+        if (element.hasAttr("font-size")) {
+            val size = resolveSvgFontSize(element.attr("font-size"), parentSize, fontSizes[root] ?: 16f)
+            if (size != null) element.attr("font-size", size.toString())
+            fontSizes[element] = size ?: parentSize
+        } else {
+            if (element === root) element.attr("font-size", "16")
+            if (parentSize != 16f) fontSizes[element] = parentSize
         }
         if (imageScale > 0 && element.normalName() == "image" && remainingImagePixels > 0) {
             val uri = element.attr("xlink:href")

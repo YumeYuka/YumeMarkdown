@@ -44,12 +44,30 @@ fun resolveSvgIntrinsicDimensions(document: SanitizedSvgDocument): Pair<Float, F
 /** Size an already-sanitized inline element without compiling its animations during layout. */
 fun resolveSvgIntrinsicDimensions(element: HtmlElement): Pair<Float, Float>? {
     if (element.tag != "svg") return null
-    val style = element.attr("style").orEmpty().properties()
+    val (width, height) = svgRootSize { element.attr(it).orEmpty() }
     return svgDimensions(
-        svgLength(style["width"] ?: element.attr("width").orEmpty()),
-        svgLength(style["height"] ?: element.attr("height").orEmpty()),
+        width,
+        height,
         parseSvgViewBox(element.attr("viewBox").orEmpty()),
     )
+}
+
+/** Relative dimensions of a standalone SVG use its own root font, not the Markdown heading size. */
+internal fun svgRootSize(attr: (String) -> String): Pair<Float?, Float?> {
+    val style = attr("style").properties()
+    val fontSize = resolveSvgFontSize(style["font-size"] ?: attr("font-size"), 16f, 16f) ?: 16f
+    fun length(name: String) = svgLength(style[name] ?: attr(name), fontSize)
+    return length("width") to length("height")
+}
+
+/** Resolve a computed font size in SVG user units after applying the stylesheet cascade. */
+fun resolveSvgFontSize(raw: String, parentSize: Float, rootSize: Float): Float? {
+    val size = raw.trim().removeSuffix("!important").trim()
+    if (size.endsWith('%')) {
+        val percent = size.dropLast(1).toDoubleOrNull() ?: return null
+        return (percent * parentSize / 100).toFloat().takeIf { it.isFinite() && it > 0f }
+    }
+    return svgLength(size, if (size.endsWith("rem", ignoreCase = true)) rootSize else parentSize)
 }
 
 private fun svgDimensions(

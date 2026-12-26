@@ -66,6 +66,17 @@ class NativeHtmlImageParagraphTest {
     }
 
     @Test
+    fun relativeImageHeightFallsBackToTheIntrinsicRatio() {
+        fun dimension(name: String, raw: String) =
+            (GithubHtmlParser.parse("""<svg viewBox="0 0 80 20" $name="$raw"></svg>""").children.single() as HtmlElement)
+                .nativeHtmlCssLength(name, 400.dp, context.textStyle.fontSize, Density(2f))
+        assertEquals(200.dp, dimension("width", "50%"))
+        assertNull(dimension("height", "100%"))
+        assertEquals(16.dp, dimension("height", "12pt"))
+        assertNull(dimension("width", "1pxem"))
+    }
+
+    @Test
     fun githubCodeWrappedIconsRespectAutomaticHeightLimit() {
         val html =
             """<p><code><img src="https://example.org/a.png" height="20" style="max-width:100%;height:auto;max-height:20px"></code> <code><img src="https://example.org/b.png" height="20"></code></p>"""

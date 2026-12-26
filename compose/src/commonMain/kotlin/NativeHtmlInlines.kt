@@ -837,7 +837,7 @@ private class NativeInlineBuilder(
                     )
                 }
                 "small" ->
-                    SpanStyle(fontSize = context.cssTypography.scaleFontSize(fontSize, 5f / 6f))
+                    SpanStyle(fontSize = context.cssTypography.scaleFontSize(fontSize, .9f))
                 "big" -> SpanStyle(fontSize = context.cssTypography.scaleFontSize(fontSize, 1.2f))
                 "code",
                 "tt" ->
@@ -861,11 +861,7 @@ private class NativeInlineBuilder(
                     SpanStyle(
                         fontFamily = context.cssTypography.codeFont,
                         fontWeight = FontWeight.Normal,
-                        fontSize =
-                            context.cssTypography.scaleFontSize(
-                                fontSize,
-                                styles.typography.kbdFontScale,
-                            ),
+                        fontSize = context.cssTypography.kbdStyle().fontSize,
                         color = styles.palette.kbd,
                         background = Color.Transparent,
                     )
@@ -906,7 +902,7 @@ private class NativeInlineBuilder(
             parseNativeHtmlColor(raw)?.let { own = own.merge(SpanStyle(color = it)) }
         }
         element.cssProperty("font-size")?.let { raw ->
-            nativeCssFontSize(raw, fontSize, context)?.let {
+            context.cssTypography.inlineFontSize(raw, fontSize)?.let {
                 own = own.merge(SpanStyle(fontSize = it))
             }
         }
@@ -939,41 +935,6 @@ private class NativeInlineBuilder(
             own = own.copy(color = inherited.style.color, textDecoration = TextDecoration.None)
         }
         return inherited.style.merge(own)
-    }
-}
-
-/**
- * CSS 的 font-size 以 px/em/rem/% 写入；px 与 dp 等值，em/% 相对于继承字号。 返回值仍以 CSS 像素数值放进 sp,交由
- * HtmlCssTypography 统一应用 textZoom。
- */
-private fun nativeCssFontSize(
-    raw: String,
-    inherited: TextUnit,
-    context: NativeHtmlRenderContext,
-): TextUnit? {
-    val value = raw.trim().lowercase()
-    val factor =
-        when {
-            value == "smaller" -> 1f / 1.2f
-            value == "larger" -> 1.2f
-            else -> null
-        }
-    if (factor != null) return (inherited.value * factor).sp
-    val body = context.style.typography.bodyFontSize.value
-    val (number, unit) =
-        when {
-            value.endsWith("rem") -> value.removeSuffix("rem") to "rem"
-            value.endsWith("em") -> value.removeSuffix("em") to "em"
-            value.endsWith("px") -> value.removeSuffix("px") to "px"
-            value.endsWith("%") -> value.removeSuffix("%") to "%"
-            else -> return null
-        }
-    val amount = number.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
-    return when (unit) {
-        "rem" -> (body * amount).sp
-        "em" -> (inherited.value * amount).sp
-        "%" -> (inherited.value * amount / 100f).sp
-        else -> amount.sp
     }
 }
 

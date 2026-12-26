@@ -301,7 +301,9 @@ internal fun nativeHtmlIconEndMargin(element: HtmlElement) =
         else -> 0.dp
     }
 
-/** 解析 img/svg 的 CSS 长度：支持 px、%、em、rem 与无单位的 px 等价值。 */
+private val imageLength = Regex("""([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)(%|rem|em|px|pt)?""")
+
+/** A Markdown block provides a definite width but has content-dependent height. */
 internal fun HtmlElement.nativeHtmlCssLength(
     name: String,
     availableWidth: Dp,
@@ -314,20 +316,16 @@ internal fun HtmlElement.nativeHtmlCssLength(
         if (name == "height" && css == "auto" && attr(name) != null) {
             cssProperty("max-height")?.trim()?.lowercase() ?: return null
         } else css ?: attr(name)?.trim()?.lowercase() ?: return null
-    if (raw.isEmpty() || raw == "auto" || raw == "none" || raw == "inherit") return null
-    val number =
-        raw.removeSuffix("%")
-            .removeSuffix("rem")
-            .removeSuffix("em")
-            .removeSuffix("px")
-            .toFloatOrNull()
-            ?.takeIf { it.isFinite() && it >= 0f } ?: return null
-    return when {
-        raw.endsWith("%") -> availableWidth * (number / 100f)
-        raw.endsWith("rem") -> with(density) { 16.sp.toDp() } * number
-        raw.endsWith("em") -> with(density) { fontSize.toDp() } * number
+    val (amount, unit) = imageLength.matchEntire(raw)?.destructured ?: return null
+    val number = amount.toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+    val length = when (unit) {
+        "%" -> if (name.endsWith("width")) availableWidth * (number / 100f) else return null
+        "rem" -> with(density) { 16.sp.toDp() } * number
+        "em" -> with(density) { fontSize.toDp() } * number
+        "pt" -> (number * (96f / 72f)).dp
         else -> number.dp
     }
+    return length.takeIf { it.value.isFinite() }
 }
 
 @Composable

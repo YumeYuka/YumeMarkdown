@@ -13,9 +13,22 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import moe.yumeyuka.markdown.core.sanitizeSvgDocument
 
 class SvgBadgeImageTest {
+    @Test
+    fun nestedTextSizesUseTheCascadedParentAndRoot() {
+        val source = """<svg viewBox="0 0 120 40" font-size="15pt">
+            <style>.label { font: italic 600 150% serif }</style>
+            <g class="label"><g><text font-size=".5em" y="20">A<tspan font-size="1.2rem">B</tspan></text></g></g>
+        </svg>"""
+        val doc = assertNotNull(sanitizeSvgDocument(source))
+        val xml = prepareSkiaSvg(doc.rasterMarkup, false, 1f).markup
+        for (size in listOf(20, 30, 15, 24)) assertTrue("font-size=\"$size.0\"" in xml, xml)
+        assertNotNull(renderNativeSvg(doc.rasterMarkup, SvgPixelSize(120, 40), 120f to 40f, false))
+    }
+
     @Test
     fun badgeLogosKeepTheirOwnViewportAndDrawBehindTheLabel() {
         val logo = """<svg viewBox="0 0 24 24"><path fill="#00f" d="M0 0H24V24H0Z"/></svg>"""

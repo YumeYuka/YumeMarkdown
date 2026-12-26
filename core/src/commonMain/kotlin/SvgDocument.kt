@@ -70,6 +70,7 @@ internal fun sanitizeEmbeddedSvg(uri: String): String? {
     val session = SvgSanitizeSession(allowSvgImages = false)
     session.sanitizeSubtree(root)
     root.attr("xmlns", "http://www.w3.org/2000/svg")
+    root.resolveRelativeViewport(svgRootSize { root.attr(it) })
     val markup = if (session.hasDynamicFeatures) nativeSvgSnapshot(root) else root.outerHtml()
     return "data:image/svg+xml;base64," + Base64.encode(markup.encodeToByteArray())
 }
@@ -80,9 +81,8 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     val session = SvgSanitizeSession()
     session.sanitizeSubtree(root)
     root.attr("xmlns", "http://www.w3.org/2000/svg")
-    val styles = root.attr("style").properties()
-    val width = svgLength(styles["width"] ?: root.attr("width"))
-    val height = svgLength(styles["height"] ?: root.attr("height"))
+    val size = svgRootSize { root.attr(it) }
+    val (width, height) = size
     val viewBox = parseSvgViewBox(root.attr("viewBox"))
     val markup = root.outerHtml()
     if (markup.exceedsUtf8Limit(MaxSvgBytes)) return null
@@ -97,7 +97,12 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
         else null
     val snapshot = session.hasDynamicFeatures && motion == null && rects == null && typing == null
     val compiler = if (snapshot) SvgTimelineCompiler().apply { collect(root) } else null
-    val raster = if (snapshot) nativeSvgSnapshot(root) else markup
+    val relativeViewport = root.resolveRelativeViewport(size)
+    val raster = when {
+        snapshot -> nativeSvgSnapshot(root)
+        relativeViewport -> root.outerHtml()
+        else -> markup
+    }
     if (raster.exceedsUtf8Limit(MaxSvgBytes)) return null
     val timeline = compiler?.finish(root, raster)
     val poster = if (timeline != null && timeline.durationMillis == 0L) timeline.markupAt(0) else raster
@@ -114,6 +119,22 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
         poster,
         timeline,
     )
+}
+
+// Native backends differ on rem and ex. Keep the source markup intact and give them CSS pixels.
+private fun Element.resolveRelativeViewport(size: Pair<Float?, Float?>): Boolean {
+    var changed = false
+    fun resolve(name: String, pixels: Float?) {
+        if (pixels == null) return
+        val value = attr(name).trim().lowercase()
+        if (value.endsWith("em") || value.endsWith("ex")) {
+            attr(name, pixels.toString())
+            changed = true
+        }
+    }
+    resolve("width", size.first)
+    resolve("height", size.second)
+    return changed
 }
 
 private class SvgSanitizeSession(private val allowSvgImages: Boolean = true) {
@@ -148,7 +169,8 @@ private class SvgSanitizeSession(private val allowSvgImages: Boolean = true) {
                 continue
             }
             if (
-                tag.startsWith("animate") || tag == "set" || hasDynamicStyle(element.attr("style"))
+                tag.startsWith("animate") || tag == "set" || hasDynamicStyle(element.attr("style")) ||
+                    element.attributes().any { it.key in variablePresentationAttributes && "var(" in it.value }
             ) {
                 hasDynamicFeatures = true
             }
@@ -505,11 +527,13 @@ internal fun stripSvgCssComments(css: String): String {
     return out.toString()
 }
 
-internal fun svgLength(value: String): Float? {
+internal fun svgLength(value: String, fontSize: Float? = null): Float? {
     val match =
         SvgLengthPattern.matchEntire(value.trim().removeSuffix("!important").trim()) ?: return null
     val scale =
         when (match.groupValues[2].lowercase()) {
+            "em", "rem" -> fontSize?.toDouble() ?: return null
+            "ex" -> fontSize?.toDouble()?.div(2) ?: return null
             "pt" -> 96.0 / 72
             "pc" -> 16.0
             "in" -> 96.0
@@ -581,7 +605,7 @@ private val SvgFontFaceSrcPattern =
 private val SvgFontFaceProperties = setOf("font-family", "font-style", "font-weight")
 private val SvgLengthPattern =
     Regex(
-        "([+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\\s*(px|pt|pc|in|cm|mm|q)?",
+        "([+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\\s*(px|pt|pc|in|cm|mm|q|em|rem|ex)?",
         RegexOption.IGNORE_CASE,
     )
 private val SvgViewBoxSeparator = Regex("[,\\s]+")

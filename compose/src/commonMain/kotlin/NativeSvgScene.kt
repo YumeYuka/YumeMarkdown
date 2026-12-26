@@ -98,7 +98,7 @@ internal class SvgSceneInput(layer: SvgLayer, inherited: Map<String, String>) {
 private val inheritedPresentation = setOf(
     "fill", "stroke", "fill-rule", "fill-opacity", "stroke-opacity", "stroke-width",
     "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset",
-    "font-size", "font-weight", "font-family", "text-anchor", "dominant-baseline",
+    "font-size", "font-weight", "font-family", "font-style", "font-variant", "text-anchor", "dominant-baseline",
 )
 private val viewportAttributes = setOf("x", "y", "width", "height", "viewBox", "viewbox", "preserveAspectRatio")
 private val maskAttributes = setOf("mask", "hole-cx", "hole-cy", "hole-rx", "hole-ry", "clip-radius")

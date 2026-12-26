@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun rememberHtmlCssTypography(styles: HtmlStyles, density: Density): HtmlCssTypography {
@@ -47,6 +48,34 @@ internal class HtmlCssTypography(
     fun codeStyle(): TextStyle = cachedCodeStyle
 
     fun kbdStyle(): TextStyle = cachedKbdStyle
+
+    fun footnoteStyle(): TextStyle =
+        resolve(
+            styles.bodyStyle().copy(
+                fontSize = 12.sp,
+                lineHeight = 12.sp * styles.typography.bodyLineHeightMultiplier,
+                color = styles.palette.textSecondary,
+            ),
+        )
+
+    /** Inherited sizes already include text zoom. Absolute sizes use the root CSS pixel scale. */
+    fun inlineFontSize(raw: String, inherited: TextUnit): TextUnit? {
+        val value = raw.trim().lowercase()
+        fun amount(unit: String): Float? =
+            value.removeSuffix(unit).toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
+
+        val size = when {
+            value == "smaller" -> scaleFontSize(inherited, 1f / 1.2f)
+            value == "larger" -> scaleFontSize(inherited, 1.2f)
+            value.endsWith("rem") -> fontSize(16.sp * (amount("rem") ?: return null))
+            value.endsWith("em") -> scaleFontSize(inherited, amount("em") ?: return null)
+            value.endsWith("%") -> scaleFontSize(inherited, (amount("%") ?: return null) / 100f)
+            value.endsWith("px") -> fontSize((amount("px") ?: return null).sp)
+            value.endsWith("pt") -> fontSize((amount("pt") ?: return null).sp * (96f / 72f))
+            else -> return null
+        }
+        return size.takeIf { it.value.isFinite() && it.value > 0f }
+    }
 
     fun suggestionStyle(): TextStyle = cachedSuggestionStyle
 

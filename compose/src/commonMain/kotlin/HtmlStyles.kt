@@ -138,7 +138,8 @@ data class HtmlTypography(
     }
 
     fun kbdStyle(color: Color = Color.Unspecified): TextStyle {
-        val size = bodyFontSize * kbdFontScale
+        // Primer's keycaps use an 11px font even in compact comments or headings.
+        val size = 16.sp * kbdFontScale
         return textStyle(
             color = color,
             fontFamily = codeFontFamily,

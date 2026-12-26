@@ -9,12 +9,40 @@ package moe.yumeyuka.markdown.compose
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class GithubStyleTest {
+    @Test
+    fun primerTypographySeparatesFixedLabelsFromProportionalText() {
+        for (base in listOf(14f, 16f)) {
+            val style = HtmlStyles(MarkdownDefaults.githubPalette(false), HtmlTypography(bodyFontSize = base.sp))
+            val css = HtmlCssTypography(style, Density(2f))
+            assertEquals(11.sp, css.kbdStyle().fontSize)
+            assertEquals(12.sp, css.footnoteStyle().fontSize)
+            assertEquals(base * .85f, css.codeStyle().fontSize.value, .001f)
+            for ((index, factor) in listOf(2f, 1.5f, 1.25f, 1f, .875f, .85f).withIndex()) {
+                assertEquals(base * factor, css.headingStyle(index + 1).fontSize.value, .001f)
+            }
+            val title = css.headingStyle(1).fontSize
+            assertEquals(base.sp, css.inlineFontSize("50%", title))
+            assertEquals(base.sp, css.inlineFontSize(".5em", title))
+            assertEquals(16.sp, css.inlineFontSize("1rem", title))
+            assertEquals(16.sp, css.inlineFontSize("12pt", title))
+            assertNull(css.inlineFontSize("1e38rem", title))
+            // Android may apply non-linear SP scaling. Compare the rendered pixels, not the SP value.
+            with(Density(2f, 1.5f)) {
+                val zoom = HtmlCssTypography(style, this)
+                assertEquals(base * 6f, zoom.headingStyle(1).fontSize.toPx(), .01f)
+                assertEquals(33f, zoom.kbdStyle().fontSize.toPx(), .01f)
+            }
+        }
+    }
+
     @Test
     fun nestedSyntaxUsesTheMostSpecificPrimerSelectorInBothThemes() {
         for (dark in listOf(false, true)) {

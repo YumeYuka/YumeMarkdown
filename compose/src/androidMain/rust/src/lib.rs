@@ -9,6 +9,8 @@ mod android;
 
 fn parse(xml: &str) -> Option<usvg::Tree> {
     let mut options = usvg::Options::default();
+    // Match the CSS initial size used by the native scene and standalone SVG sizing.
+    options.font_size = 16.0;
     // Only sanitized data URLs can supply image data. Never resolve local files or network paths.
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     if xml.contains("<text") || xml.contains("<tspan") || xml.contains("data:image/svg+xml") {
@@ -51,6 +53,18 @@ fn draw(tree: &usvg::Tree, data: &mut [u8], width: u32, height: u32, stride: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defaults_to_sixteen_pixels_per_em() {
+        let tree = parse(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2em" height="1em">
+                <rect width="100%" height="100%"/>
+            </svg>"#,
+        )
+        .unwrap();
+        assert_eq!(tree.size().width(), 32.0);
+        assert_eq!(tree.size().height(), 16.0);
+    }
 
     #[test]
     fn maps_viewbox_to_premultiplied_pixels_without_writing_padding() {

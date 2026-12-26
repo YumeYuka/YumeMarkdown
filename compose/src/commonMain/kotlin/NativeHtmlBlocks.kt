@@ -254,15 +254,9 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
         }
         HtmlSemanticKind.FOOTNOTE -> {
             val style = aligned.style
-            val size = style.typography.bodyFontSize * .75f
-            val notes = style.bodyStyle().copy(
-                fontSize = size,
-                lineHeight = size * style.typography.bodyLineHeightMultiplier,
-                color = style.palette.textSecondary,
-            )
             NativeHtmlChildren(
                 element.children,
-                aligned.copy(textStyle = aligned.cssTypography.resolve(notes)),
+                aligned.copy(textStyle = aligned.cssTypography.footnoteStyle()),
                 modifier.fillMaxWidth().drawBehind {
                     val stroke = style.spacing.borderWidth.toPx()
                     drawLine(style.palette.border, Offset(0f, stroke / 2), Offset(this.size.width, stroke / 2), stroke)

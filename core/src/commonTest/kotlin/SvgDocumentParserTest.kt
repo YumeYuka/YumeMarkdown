@@ -17,6 +17,70 @@ import kotlin.test.assertTrue
 
 class SvgDocumentParserTest {
     @Test
+    fun relativeRootDimensionsAgreeBetweenInlineAndStandaloneSvg() {
+        for ((font, width) in listOf("125%" to 40f, "1.5em" to 48f, "12pt" to 32f)) {
+            val markup = """<svg width="2em" height="1rem" style="font-size:$font" viewBox="0 0 2 1"><rect width="2" height="1"/></svg>"""
+            val expected = width to width / 2
+            val svg = assertNotNull(sanitizeSvgDocument(markup))
+            assertEquals(expected, resolveSvgIntrinsicDimensions(svg))
+            assertTrue("height=\"1rem\"" in svg.markup)
+            assertTrue("height=\"${expected.second}\"" in svg.rasterMarkup)
+            assertTrue("width=\"$width\"" in svg.rasterMarkup)
+            val inline = GithubHtmlParser.parse(markup).children.first() as HtmlElement
+            assertEquals(expected, resolveSvgIntrinsicDimensions(inline))
+        }
+        val shorthand = assertNotNull(sanitizeSvgDocument("""<svg width="2em" height="1em" style="font:italic 600 18px/1.5 sans-serif"/>"""))
+        assertEquals(36f to 18f, resolveSvgIntrinsicDimensions(shorthand))
+    }
+
+    @Test
+    fun fontCascadeAndCaseSensitiveVariablesReachTheNativePoster() {
+        val doc = assertNotNull(sanitizeSvgDocument("""
+            <svg viewBox="0 0 200 32" style="--Size:18px;--size:12px">
+              <style>:root { --Ink: #123456; --Label:var(--Ink) }
+                .label { font-size:7px;font:italic 600 16px/1.2 sans-serif;font-size:var(--Size);fill:var(--Label) }
+              </style>
+              <text class="label" y="16">Hello</text>
+              <text style="font-size:var(--size);fill:var(--missing, #456789)">World</text>
+            </svg>
+        """.trimIndent()))
+        val poster = doc.rasterMarkup
+        for (part in listOf("font-size: 18px", "font-size: 12px", "font-style: italic", "font-weight: 600", "fill: #123456", "fill: #456789")) {
+            assertTrue(part in poster, poster)
+        }
+        assertFalse("var(" in poster, poster)
+        assertEquals(doc, sanitizeSvgDocument(doc.markup))
+    }
+
+    @Test
+    fun svgPresentationVariablesRespectGroupsAndFallbacks() {
+        val doc = assertNotNull(sanitizeSvgDocument("""
+            <svg viewBox="0 0 200 40" style="--Ink:#123456;--Font:14px">
+              <g style="--Ink:#654321"><text fill="var(--Ink)" font-size="var(--Font)">A</text></g>
+              <text fill="var(--Ink)" style="font:bold var(--Font) serif;font-size:17px">B</text>
+              <text fill="var(--missing, rgb(5, 6, 7))">C</text>
+            </svg>
+        """.trimIndent()))
+        val poster = doc.rasterMarkup
+        for (part in listOf("fill=\"#654321\"", "fill=\"#123456\"", "font-size=\"14px\"",
+            "font-size: 17px", "font-weight: bold", "fill=\"rgb(5, 6, 7)\"")) {
+            assertTrue(part in poster, poster)
+        }
+        assertFalse("var(" in poster, poster)
+        val fallback = assertNotNull(sanitizeSvgDocument("""<svg><text font-size="var(--a, 19px)">X</text></svg>"""))
+        assertTrue("font-size=\"19px\"" in fallback.rasterMarkup)
+    }
+
+    @Test
+    fun foreignObjectPosterKeepsInlineLabelFontAndAlignment() {
+        val markup = """<svg viewBox="0 0 120 40"><foreignObject x="5" width="100" height="32"><div style="font:700 17px serif;color:#123456;text-align:right">Stars</div></foreignObject></svg>"""
+        val poster = assertNotNull(sanitizeSvgDocument(markup)).rasterMarkup
+        for (part in listOf("font-size=\"17px\"", "font-family=\"serif\"", "font-weight=\"700\"", "x=\"105.0\"", "text-anchor=\"end\"", "fill=\"#123456\"")) {
+            assertTrue(part in poster, poster)
+        }
+    }
+
+    @Test
     fun embeddedBadgeSvgIsSanitizedBeforeEncodingAndCannotLoadAnotherSvg() {
         val other = Base64.encode("<svg><circle r='4'/></svg>".encodeToByteArray())
         val icon = """<svg viewBox='0 0 24 24' onload='bad()'><script>bad()</script><path d='M0 0H24V24Z'/><image href='https://bad.test'/><image href='data:image/svg+xml;base64,$other'/></svg>"""
@@ -122,6 +186,8 @@ class SvgDocumentParserTest {
         assertTrue(document.markup.contains("12px"), document.markup)
         assertTrue(document.markup.contains("letter-spacing"), document.markup)
         assertTrue(document.markup.contains("data:font/woff2"), document.markup)
+        assertTrue(document.rasterMarkup.contains("data:font/woff2"), document.rasterMarkup)
+        assertFalse(document.rasterMarkup.contains("https://bad"))
         assertTrue(document.usesStaticSnapshot)
     }
 

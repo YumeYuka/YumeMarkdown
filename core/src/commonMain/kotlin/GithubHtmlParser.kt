@@ -693,7 +693,8 @@ internal fun cleanStyle(raw: String, svg: Boolean = false, keyframe: Boolean = f
         .mapNotNull { declaration ->
             val separator = declaration.indexOf(':')
             if (separator < 0) return@mapNotNull null
-            val name = declaration.substring(0, separator).trim().lowercase()
+            val property = declaration.substring(0, separator).trim()
+            val name = if (svg && property.startsWith("--")) property else property.lowercase()
             val value = declaration.substring(separator + 1).trim()
             val customProperty = svg && name.matches(CssCustomPropertyName)
             val allowed =
@@ -893,7 +894,7 @@ private val SvgElementTags =
         "fetile",
         "feturbulence",
     )
-private val CssCustomPropertyName = Regex("--[a-z0-9_-]+")
+private val CssCustomPropertyName = Regex("--[A-Za-z0-9_-]+")
 private val SvgExtendedStyleProperties =
     setOf(
         "transform",
