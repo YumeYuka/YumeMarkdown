@@ -38,9 +38,11 @@ kotlin {
     applyDefaultHierarchyTemplate {
         common {
             group("skia") {
-                withJvm()
                 withIos()
-                withWasmJs()
+                group("desktopWeb") {
+                    withJvm()
+                    withWasmJs()
+                }
             }
         }
     }

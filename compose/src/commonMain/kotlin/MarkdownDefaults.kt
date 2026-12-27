@@ -48,8 +48,11 @@ object MarkdownDefaults {
     }
 
     @Composable
-    fun style(dark: Boolean = isSystemInDarkTheme()): HtmlStyles = remember(dark) {
-        HtmlStyles(githubPalette(dark), strings = strings)
+    fun style(dark: Boolean = isSystemInDarkTheme()): HtmlStyles {
+        val typography = platformTypography(remember { HtmlTypography() })
+        return remember(dark, typography) {
+            HtmlStyles(githubPalette(dark), typography = typography, strings = strings)
+        }
     }
 
     fun githubPalette(dark: Boolean): HtmlPalette = if (dark) darkPalette else lightPalette

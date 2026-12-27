@@ -19,6 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import kotlin.test.Test
@@ -40,6 +43,27 @@ import org.jetbrains.skia.Bitmap
 @OptIn(ExperimentalComposeUiApi::class)
 class MarkdownSceneTest {
     private val style = HtmlStyles(MarkdownDefaults.githubPalette(false), strings = MarkdownDefaults.strings)
+
+    @Test
+    fun defaultAndPaletteOnlyStylesUseTheSameProseAndFixedWidthCodeFonts() {
+        val custom = HtmlTypography(bodyFontFamily = FontFamily.Serif, codeFontFamily = FontFamily.Cursive)
+        ImageComposeScene(320, 120) {
+            val defaults = MarkdownDefaults.style(false)
+            val css = rememberHtmlCssTypography(style, LocalDensity.current)
+            assertEquals(defaults.typography.bodyFontFamily, css.bodyStyle().fontFamily)
+            assertEquals(defaults.typography.codeFontFamily, css.codeFont)
+            assertTrue(css.bodyStyle().fontFamily != FontFamily.Default)
+            assertTrue(css.codeFont != FontFamily.Monospace)
+            assertEquals(custom, platformTypography(custom))
+
+            val measurer = rememberTextMeasurer()
+            val code = css.codeStyle()
+            assertEquals(
+                measurer.measure("iiiiiiii", code).size.width,
+                measurer.measure("MMMMMMMM", code).size.width,
+            )
+        }.use { it.render().close() }
+    }
 
     @Test
     fun proseUnderlinesRespectGithubExceptionsAndExplicitMarkup() {

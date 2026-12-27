@@ -141,6 +141,8 @@ As an alternative to the composite build in the [README](../README.md), run `./g
 
 ## Offline behavior and limits
 
+Desktop JVM and Wasm use the bundled Inter and JetBrains Mono fonts by default. Set custom prose and code fonts separately with `HtmlTypography`. On Wasm, Compose may download fallback fonts for missing glyphs such as Chinese characters, kana, and emoji. For fully offline use, bundle fonts that cover the characters your app needs.
+
 Markdown and HTML fragments are parsed and sanitized locally. YumeMarkdown does not render full web pages or execute scripts. It does not contact GitHub to resolve short commit hashes, check permissions or reference status, or expand custom autolinks. Image loading, if configured, is separate from parsing.
 
 | Content | Coverage |
@@ -207,5 +209,5 @@ YumeMarkdown is licensed under [BSD-3-Clause-Clear](../LICENSE), which grants no
 
 - [resvg](https://github.com/linebender/resvg) for Android SVG rendering: Apache-2.0 or MIT.
 - [gemoji data](../core/src/commonMain/kotlin/GithubEmojiAliases.kt): [MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
-- JetBrains Mono font: [SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
+- Desktop JVM and Wasm bundle [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) for prose and JetBrains Mono for code. Both use the SIL Open Font License 1.1 ([Inter](../compose/src/desktopWebMain/composeResources/files/Inter-OFL.txt), [JetBrains Mono](../compose/src/desktopWebMain/composeResources/files/JetBrainsMono-OFL.txt)).
 - Katsushika Hokusai, *Thirty-six Views of Mount Fuji*, c. 1830–32. The Metropolitan Museum of Art, [Open Access (CC0)](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access): [Red Fuji](https://www.metmuseum.org/art/collection/search/57007), [Storm below Mount Fuji](https://www.metmuseum.org/art/collection/search/56229), [The Great Wave](https://www.metmuseum.org/art/collection/search/45434), [Ejiri](https://www.metmuseum.org/art/collection/search/56988), [Kajikazawa](https://www.metmuseum.org/art/collection/search/56727).

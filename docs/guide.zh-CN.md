@@ -141,6 +141,8 @@ fun ThemedArticle(source: String) {
 
 ## 离线行为与限制
 
+桌面 JVM 和 Wasm 默认使用随库分发的 Inter 和 JetBrains Mono。正文和代码可通过 `HtmlTypography` 分别指定字体。Wasm 遇到内置字体不包含的字符（如汉字、假名和 Emoji）时，Compose 可能需要联网下载回退字体。完全离线的应用应随应用提供覆盖所需字符的字体。
+
 Markdown 和 HTML 片段都在本地解析和清洗。YumeMarkdown 不渲染完整网页，也不执行脚本。它不会向 GitHub 请求解析短提交哈希、检查权限或引用状态，也不会展开自定义自动链接。如果配置了图片加载，加载过程独立于解析。
 
 | 内容 | 支持范围 |
@@ -207,5 +209,5 @@ YumeMarkdown 采用 [BSD-3-Clause-Clear](../LICENSE) 许可证，不授予任何
 
 - Android SVG 渲染器 [resvg](https://github.com/linebender/resvg)：Apache-2.0 或 MIT。
 - [gemoji 表情数据](../core/src/commonMain/kotlin/GithubEmojiAliases.kt)：[MIT](https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/LICENSE)
-- JetBrains Mono 字体：[SIL Open Font License 1.1](../compose/src/wasmJsMain/composeResources/files/JetBrainsMono-OFL.txt)
+- 桌面 JVM 和 Wasm 的正文字体 [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) 与代码字体 JetBrains Mono 随库分发，分别附带 [Inter 许可](../compose/src/desktopWebMain/composeResources/files/Inter-OFL.txt) 和 [JetBrains Mono 许可](../compose/src/desktopWebMain/composeResources/files/JetBrainsMono-OFL.txt)（SIL Open Font License 1.1）。
 - 葛饰北斋《富岳三十六景》，约 1830–1832 年。大都会艺术博物馆[开放馆藏（CC0）](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access)：[凯风快晴](https://www.metmuseum.org/art/collection/search/57007)、[山下白雨](https://www.metmuseum.org/art/collection/search/56229)、[神奈川冲浪里](https://www.metmuseum.org/art/collection/search/45434)、[骏州江尻](https://www.metmuseum.org/art/collection/search/56988)、[甲州石班泽](https://www.metmuseum.org/art/collection/search/56727)。

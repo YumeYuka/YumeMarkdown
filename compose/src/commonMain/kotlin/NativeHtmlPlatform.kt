@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
 
 internal expect val defaultHtmlPlatformTextStyle: PlatformTextStyle?
@@ -19,7 +18,7 @@ internal expect val defaultHtmlPlatformTextStyle: PlatformTextStyle?
 internal expect fun nativeHtmlCodeClipEntry(label: String, text: String): ClipEntry
 
 @Composable
-internal expect fun platformMonospace(): FontFamily
+internal expect fun platformTypography(typography: HtmlTypography): HtmlTypography
 
 /** The ascent used by the platform when applying a script's baseline shift. */
 @Composable

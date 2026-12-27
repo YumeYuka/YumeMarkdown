@@ -10,11 +10,10 @@ package moe.yumeyuka.markdown.compose
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.text.font.FontFamily
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal actual fun nativeHtmlCodeClipEntry(label: String, text: String): ClipEntry =
     ClipEntry.withPlainText(text)
 
 @Composable
-internal actual fun platformMonospace(): FontFamily = FontFamily.Monospace
+internal actual fun platformTypography(typography: HtmlTypography): HtmlTypography = typography

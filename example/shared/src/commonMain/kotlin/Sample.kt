@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.LazyMarkdown
 import moe.yumeyuka.markdown.compose.MarkdownDefaults
@@ -97,7 +99,8 @@ fun Sample() {
             outline = colors.border,
         )
     }
-    MaterialTheme(colorScheme = scheme) {
+    val typography = sampleTypography(style.typography.bodyFontFamily)
+    MaterialTheme(colorScheme = scheme, typography = typography) {
         Surface(color = colors.background, contentColor = colors.textPrimary) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 val wide = maxWidth >= 880.dp
@@ -150,6 +153,21 @@ fun Sample() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun sampleTypography(body: FontFamily): Typography {
+    val theme = MaterialTheme.typography
+    if (body == FontFamily.Default) return theme
+    return remember(theme, body) {
+        theme.copy(
+            titleMedium = theme.titleMedium.copy(fontFamily = body),
+            labelLarge = theme.labelLarge.copy(fontFamily = body),
+            labelMedium = theme.labelMedium.copy(fontFamily = body),
+            bodyLarge = theme.bodyLarge.copy(fontFamily = body),
+            bodySmall = theme.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        )
     }
 }
 
@@ -207,7 +225,7 @@ private fun Playground(page: DemoPage, style: HtmlStyles, wide: Boolean, onPage:
                         onValueChange = editSource,
                         modifier = Modifier.fillMaxSize().padding(bottom = 12.dp)
                             .semantics { contentDescription = "Document source" },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = style.typography.codeFontFamily),
                     )
                 }
                 if (wide) VerticalDivider(color = colors.border)

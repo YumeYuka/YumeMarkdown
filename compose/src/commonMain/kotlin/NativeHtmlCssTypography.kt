@@ -19,10 +19,10 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun rememberHtmlCssTypography(styles: HtmlStyles, density: Density): HtmlCssTypography {
-    val requested = styles.typography.codeFontFamily
-    val codeFont = if (requested == FontFamily.Monospace) platformMonospace() else requested
-    return remember(styles, density.density, density.fontScale, codeFont) {
-        HtmlCssTypography(styles, density, codeFont)
+    val typography = platformTypography(styles.typography)
+    return remember(styles, density.density, density.fontScale, typography) {
+        val resolved = if (typography == styles.typography) styles else styles.copy(typography = typography)
+        HtmlCssTypography(resolved, density)
     }
 }
 
@@ -30,8 +30,8 @@ internal fun rememberHtmlCssTypography(styles: HtmlStyles, density: Density): Ht
 internal class HtmlCssTypography(
     private val styles: HtmlStyles,
     private val density: Density,
-    val codeFont: FontFamily = styles.typography.codeFontFamily,
 ) {
+    val codeFont: FontFamily = styles.typography.codeFontFamily
     val textZoom: Float = density.fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
 
     private val cachedBodyStyle: TextStyle = resolve(styles.bodyStyle())
@@ -92,7 +92,6 @@ internal class HtmlCssTypography(
         return source.copy(
             fontSize = fontSize,
             lineHeight = lineHeight,
-            fontFamily = if (source.fontFamily == styles.typography.codeFontFamily) codeFont else source.fontFamily,
         )
     }
 
